@@ -144,9 +144,11 @@ def validate_guitar_points(points: dict, right_points: dict, low_string: int) ->
     span_12 = (points[(low_string, 12)] - points[(1, 12)]).length
     if span <= 1e-6 or span_12 <= 1e-6:
         return "1弦与最低弦在同品上的定位点重合，无法确定指板宽度，请检查定位点"
-    if abs(span_12 - span) / span > 0.3:
+    # 指板近似矩形：0品（弦枕）到12品，跨弦间距会随琴桥方向逐渐变宽，
+    # 不同琴型差异可达 35% 左右（例如 32mm → 43mm），阈值放宽到 50% 只拦明显放错弦的情况
+    if abs(span_12 - span) / span > 0.5:
         return (f"0品跨弦距离{span * 1000:.0f}mm与12品跨弦距离{span_12 * 1000:.0f}mm"
-                "差异过大（超过30%），请检查定位点是否落在正确的弦上")
+                "差异过大（超过50%），请检查定位点是否落在正确的弦上")
     # 四个品定位点近似共线时无法构建弦坐标系（法线为零，位置计算全部失效）
     u = (points[(1, 12)] + points[(low_string, 12)]
          - points[(1, 0)] - points[(low_string, 0)]).normalized()
@@ -369,23 +371,51 @@ def apply_reference_topology() -> dict:
     return result
 
 
-def record_base_states(base_state: BaseState, right_hand_locations: dict = None) -> dict:
+def record_base_states(base_state: BaseState, right_hand_locations: dict = None,
+                       use_fret_anchors: bool = False) -> dict:
     """
     将当前控制器姿态记录为所有左右手基准状态（Set）。
     左手: P0~P4 × Normal/Outer/Inner/Barre（跳过无效组合）
     右手: Low/End/High 三个状态；提供right_hand_locations时先把右手控制器摆到对应期望位置再记录；
     right_hand_locations为None（定位点缺失，右手控制器未摆到吉他上）时跳过右手记录，
     避免把未摆放的占位姿态写入右手记录器
+    use_fret_anchors为True时，每个P位置记录前先把左手整体平移到对应Fret_Px，
+    使食指尖I_L落在锚点上（与香澄/多惠基准状态一致）；记录完恢复原姿态
     返回{'left': 成功记录的左手组合数, 'right': 成功记录的右手状态数}
     """
+    move_names = list(base_state.left_hand_controllers.values())
+    move_names += list(base_state.left_finger_controllers.values())
+    move_names += [name for name in base_state.hand_rotation_controllers.values()
+                   if name.endswith('_L')]
+    move_objs = [bpy.data.objects[name] for name in move_names if name in bpy.data.objects]
+    snapshot = {obj.name: obj.matrix_world.copy() for obj in move_objs}
+    index_snapshot = snapshot.get('I_L')
+
     left_count = 0
-    for position in BasePositions:
-        for state in LeftHandStates:
-            # 跳过无效的组合
-            if position in base_state.invalid_combinations and state in base_state.invalid_combinations[position]:
-                continue
-            if base_state.transfer_left_hand_state(position, state, direction='set'):
-                left_count += 1
+    try:
+        for position in BasePositions:
+            if use_fret_anchors and index_snapshot is not None:
+                anchor_name = base_state.guitar_fret_positions.get(position.value)
+                anchor = bpy.data.objects.get(anchor_name) if anchor_name else None
+                if anchor is not None:
+                    delta = anchor.matrix_world.translation - index_snapshot.translation
+                    for obj in move_objs:
+                        matrix = snapshot[obj.name].copy()
+                        matrix.translation = matrix.translation + delta
+                        obj.matrix_world = matrix
+                    bpy.context.view_layer.update()
+            for state in LeftHandStates:
+                # 跳过无效的组合
+                if position in base_state.invalid_combinations and state in base_state.invalid_combinations[position]:
+                    continue
+                if base_state.transfer_left_hand_state(position, state, direction='set'):
+                    left_count += 1
+    finally:
+        for name, matrix in snapshot.items():
+            obj = bpy.data.objects.get(name)
+            if obj is not None:
+                obj.matrix_world = matrix
+        bpy.context.view_layer.update()
 
     right_count = 0
     if right_hand_locations is None:
@@ -483,7 +513,8 @@ def one_click_initialize(instruments: Instruments, record_states: bool = True) -
     # 定位点缺失/几何异常时右手控制器未摆到吉他上，会跳过右手记录）
     if record_states:
         result['states_recorded'] = record_base_states(
-            base_state, right_hand_locations)
+            base_state, right_hand_locations,
+            use_fret_anchors=bool(result.get('fret_placed')))
         result['right_states_skipped'] = right_hand_locations is None
 
     return result

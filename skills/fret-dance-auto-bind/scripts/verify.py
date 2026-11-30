@@ -226,6 +226,17 @@ def main(argv=None):
             pivot_problems.append(f"{name} -> {actual}（应为 {armature.name}/BONE/{bone_name}）")
     record("IK 轴心挂骨骼", not pivot_problems, "; ".join(pivot_problems) or "通过")
 
+    # 手臂 IK 链：参考香澄/多惠，MCH_ひじ 的 IK 要覆盖 肘→上臂→肩（chain_count=3）
+    ik_problems = []
+    for side in ("L", "R"):
+        pose_bone = armature.pose.bones.get(f"MCH_ひじ.{side}")
+        if pose_bone is None:
+            continue
+        counts = [c.chain_count for c in pose_bone.constraints if c.type == "IK"]
+        if counts and max(counts) < 3:
+            ik_problems.append(f"MCH_ひじ.{side} chain_count={counts}（应为 3，否则肩不参与 IK）")
+    record("手臂 IK 链", not ik_problems, "; ".join(ik_problems) or "chain_count=3")
+
     # 手部对齐：H/旋转控制器贴手腕，手指控制器贴指尖
     hand_length = common.hand_length(armature)
     height = common.model_height(armature)
