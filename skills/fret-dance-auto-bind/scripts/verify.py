@@ -86,7 +86,9 @@ def parent_bone_follow_test(armature, guitar, objects):
     attachment = common.guitar_attachment(guitar)
     if not attachment or not attachment.get("bone"):
         return None
-    pose_bone = armature.pose.bones.get(attachment["bone"])
+    owner = bpy.data.objects.get(attachment["parent"])
+    target_armature = owner if owner is not None and owner.type == "ARMATURE" else armature
+    pose_bone = target_armature.pose.bones.get(attachment["bone"])
     if pose_bone is None:
         return [f"找不到吉他挂接骨骼 {attachment['bone']}"]
     basis = pose_bone.matrix_basis.copy()
@@ -203,13 +205,14 @@ def main(argv=None):
             )
     record("子父子关系", not topology_problems, "; ".join(topology_problems) or "通过")
 
-    # IK 轴心挂骨骼
+    # IK 轴心挂骨骼（电吉他右手没有 TP_R，不能强求）
     pivot_expected = {
         "HP_L": "Tar_肩.L",
         "HP_R": "Tar_肩.R",
         "TP_L": "Tar_手首.L",
-        "TP_R": "Tar_手首.R",
     }
+    if "TP_R" in base_state.right_finger_controllers.values():
+        pivot_expected["TP_R"] = "Tar_手首.R"
     pivot_problems = []
     pivots = []
     for name, bone_name in pivot_expected.items():
@@ -243,6 +246,8 @@ def main(argv=None):
         text = f"{attachment['parent']}/{attachment['parent_type']}"
         if attachment.get("bone"):
             text += f"/{attachment['bone']}"
+        if attachment.get("via"):
+            text += f"（经 {attachment['via']}）"
         record("吉他挂接", True, text)
 
     # 绑定关系与 parent inverse

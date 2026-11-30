@@ -69,6 +69,7 @@ blender -b <模型.blend> --factory-startup -P skills/fret-dance-auto-bind/scrip
   3. 一键初始化（不记状态）→ one_click_initialize(instruments, record_states=False)
   4. MMD 骨骼改造        → mmd2blender()
   4.5 手部对齐（可选）   → align_hand_controllers()  # --align-hands
+  4.6 IK 轴心挂骨骼      → attach_ik_pivots()       # 总是执行，幂等
   5. 一键初始化（记状态）→ one_click_initialize(instruments, record_states=True)  # 需显式 --record-states
   6. 绑定到吉他          → bind_guitar_objects(guitar, bind=True)
   7. 验收                → verify.py（只读）
@@ -78,6 +79,7 @@ blender -b <模型.blend> --factory-startup -P skills/fret-dance-auto-bind/scrip
 
 - **第 4 步必须晚于第 3 步**：`mmd2blender` 会把 `H_L`/`T_L` 等控制器搬到骨骼位置，并把 `HP`/`TP` 挂成 `Tar_肩`/`Tar_手首` 的骨骼子物体；控制器不存在时它只会打印"未找到对象"。
 - **第 4.5 步紧跟第 4 步**：`mmd2blender` 把 `H_L`/`H_R`/`H_rotation_*` 放到 `MCH_ひじ` 的尾端（即手腕），手指控制器放到对应指尖。`--align-hands` 会按同样的目标再校正一次，只平移不改旋转/缩放；手工微调过的控制器会被覆盖，不需要就别加。
+- **第 4.6 步必须存在**：跳过 `mmd2blender`（骨架已改造）时 `HP`/`TP` 不会自动挂骨骼，`attach_ik_pivots()` 会把它们挂到 `Tar_肩`/`Tar_手首` 并贴骨尾端，幂等；否则 IK 轴心不随手臂移动、胸腔检查也会失败。
 - **第 5 步必须晚于第 4 步**：`one_click_initialize` 发现 `HP`/`TP` 已挂到角色上时会保持它们的当前位置（见 [pivot_location](../../src/fret_dance_addon/one_click_init.py#L200-L210)），否则会按估算值把它们摆到错误一侧。
 - **第 6 步放最后**：绑定会把定位点、控制器、记录器 parent 到吉他物体；之后再跑一键初始化虽然也能按世界坐标重摆，但没必要多一轮。
 
@@ -196,6 +198,9 @@ bind_guitar_objects(guitar, bind=True)
 9. **`H`/`H_rotation` 必须放 `MCH_ひじ` 尾端而不是 `ひじ` 尾端**：IK 的 target 取骨骼尾端位置，`MCH_ひじ` 的尾端才是手腕；`ひじ` 的尾端只在前臂中段，放上去控制器会离手腕一截。旧版 `mmd2blender.move_objs_to_bones` 写的是 `ひじ`，已修正。同时旧代码把旋转控制器名拼成 `H_rotationL`（少一个下划线），导致 `H_rotation_*` 从未被摆到手腕，也已修正为 `H_rotation_<side>`。
 10. **批量改父级要先快照世界矩阵**：修正父级会瞬时改变所有子级的世界矩阵，逐条 `obj.matrix_world` 会读到中间值。`bind_guitar_objects` 现在先对全部对象做世界矩阵快照，再逐个用快照值挂父级，并在每次赋值后 `view_layer.update()`；否则子控制器（如 `H_rotation_R`）会被挪到几十厘米外。
 11. **旋转跟随不能用"平移增量相等"判断**：刚性旋转下，离吉他原点越远的孩子平移量越大。`parent_bone_follow_test` 改为用 `new_guitar × old_guitar⁻¹ × 旧世界矩阵` 对比。
+12. **记录基准状态会把手控制器留在最后一个状态**：`one_click_initialize(record_states=True)` 会依次把右手控制器摆到 `0/end/3` 再采样，结束后不还原，导致记录完手部对齐反而 FAIL。`setup.py` 现在在记录前快照手部控制器、记录后恢复。
+13. **基准状态不能跨模型复制**：记录器存的是相对父级（吉他）的局部变换，和模型手长/吉他位置绑定。香澄、多惠只能用来核对"16 组左手 + 3 个右手状态"这类结构，数值不能直接搬。
+14. **吉他常是「网格 → 背带骨架 → 根空物体」的链**：`guitar_attachment()` 会沿父级链向上找第一个骨骼挂接。要跟随角色时，把**根空物体**（如 `Strandberg Boden`）骨挂到 `上半身`，保留世界变换即可；不要直接骨挂网格，否则会和背带骨架的 Armature 修改器叠加。
 
 ## 待确认
 

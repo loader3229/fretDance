@@ -206,6 +206,94 @@ def align_hand_controllers(armature, base_state):
     return moved
 
 
+# 手臂 IK 轴心：HP 挂肩、TP 挂手腕，必须挂在角色骨骼上才会随 IK 移动
+PIVOT_BONES = {
+    "HP_L": "Tar_肩.L",
+    "HP_R": "Tar_肩.R",
+    "TP_L": "Tar_手首.L",
+    "TP_R": "Tar_手首.R",
+}
+
+
+def _pivot_attached(obj, armature, bone_name):
+    return (
+        obj.parent == armature
+        and obj.parent_type == "BONE"
+        and obj.parent_bone == bone_name
+    )
+
+
+def pivot_alignment_errors(armature):
+    """检查 HP/TP 是否挂在正确的 Tar_ 骨骼上、且贴合骨尾端。"""
+    errors = []
+    for name, bone_name in PIVOT_BONES.items():
+        obj = bpy.data.objects.get(name)
+        target = pose_tail(armature, bone_name)
+        if obj is None or target is None:
+            continue
+        errors.append({
+            "object": name,
+            "bone": bone_name,
+            "attached": _pivot_attached(obj, armature, bone_name),
+            "error": (obj.matrix_world.translation - target).length,
+        })
+    return errors
+
+
+def attach_ik_pivots(armature):
+    """把 HP/TP 挂到 Tar_肩/Tar_手首 骨骼，世界位置移到骨尾端，保留旋转与缩放。"""
+    moved = []
+    for name, bone_name in PIVOT_BONES.items():
+        obj = bpy.data.objects.get(name)
+        target = pose_tail(armature, bone_name)
+        if obj is None or target is None:
+            continue
+        attached = _pivot_attached(obj, armature, bone_name)
+        offset = (obj.matrix_world.translation - target).length
+        if attached and offset <= 1e-6 and matrix_is_identity(obj.matrix_parent_inverse):
+            continue
+        if not attached:
+            obj.parent = armature
+            obj.parent_type = "BONE"
+            obj.parent_bone = bone_name
+            obj.matrix_parent_inverse = Matrix.Identity(4)
+            obj.location = (0.0, 0.0, 0.0)
+            bpy.context.view_layer.update()
+        matrix = obj.matrix_world.copy()
+        matrix.translation = target
+        obj.matrix_world = matrix
+        bpy.context.view_layer.update()
+        moved.append({"object": name, "bone": bone_name, "offset": offset})
+    return moved
+
+
+def ensure_sub_parents(armature):
+    """强制修正子父子关系（如 H_rotation→H、右手手指→T_R/H_R），保留世界变换。
+
+    旧文件常把控制器直接绑到吉他上，一键初始化的拓扑步骤会跳过这类已有父级的对象。
+    """
+    from fret_dance_addon.one_click_init import SUB_PARENTS  # noqa: E402
+
+    fixed = []
+    for child_name, parent_name in SUB_PARENTS.items():
+        child = bpy.data.objects.get(child_name)
+        parent = bpy.data.objects.get(parent_name)
+        if child is None or parent is None:
+            continue
+        if child.parent == parent and matrix_is_identity(child.matrix_parent_inverse):
+            continue
+        matrix_world = child.matrix_world.copy()
+        child.parent = parent
+        child.parent_type = "OBJECT"
+        child.parent_bone = ""
+        child.matrix_parent_inverse = Matrix.Identity(4)
+        bpy.context.view_layer.update()
+        child.matrix_world = matrix_world
+        bpy.context.view_layer.update()
+        fixed.append(f"{child_name}→{parent_name}")
+    return fixed
+
+
 def hand_length(armature):
     wrist = pose_tail(armature, wrist_bone_name("L"))
     tip = pose_tail(armature, "中指３.L")
@@ -218,14 +306,26 @@ def model_height(armature):
 
 
 def guitar_attachment(guitar):
-    """吉他的挂接方式：bone 非空表示挂在骨骼上，否则挂在物体上。"""
-    if guitar.parent is None:
-        return None
-    return {
-        "parent": guitar.parent.name,
-        "parent_type": guitar.parent_type,
-        "bone": guitar.parent_bone or None,
-    }
+    """吉他的有效挂接：沿父级链向上找第一个骨骼挂接，找不到则返回最顶层父级。
+
+    吉他常是「网格 → 背带骨架 → 根空物体」的链，真正挂到角色骨骼上的可能是根物体，
+    所以不能只看吉他自己的 parent_bone。
+    """
+    first = None
+    current = guitar
+    while current is not None:
+        info = {
+            "parent": current.parent.name if current.parent else None,
+            "parent_type": current.parent_type,
+            "bone": current.parent_bone or None,
+        }
+        if first is None:
+            first = info
+        if current.parent_type == "BONE" and current.parent_bone:
+            info["via"] = current.name
+            return info
+        current = current.parent
+    return first
 
 
 def bone_ancestors(armature, bone_name):

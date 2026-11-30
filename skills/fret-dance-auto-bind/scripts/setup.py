@@ -97,11 +97,29 @@ def main(argv=None):
             worst = max(errors, key=lambda item: item["error"]) if errors else None
             detail = f"，最大偏移 {worst['error']:.6f} m ({worst['object']})" if worst else ""
             print(f"  2.5 手部对齐: {len(errors)} 个控制器{detail}")
+        from fret_dance_addon.one_click_init import SUB_PARENTS  # noqa: E402
+        sub_issues = []
+        for child_name, parent_name in SUB_PARENTS.items():
+            child = bpy.data.objects.get(child_name)
+            parent = bpy.data.objects.get(parent_name)
+            if child is None or parent is None:
+                continue
+            if child.parent != parent or not common.matrix_is_identity(child.matrix_parent_inverse):
+                sub_issues.append(f"{child_name}→{parent_name}")
+        print(f"  2.4 子父子关系: 需修正 {len(sub_issues)} 个" + (f"（{', '.join(sub_issues)}）" if sub_issues else ""))
+        pivot_issues = [
+            item for item in common.pivot_alignment_errors(armature)
+            if not item["attached"] or item["error"] > 1e-6
+        ]
+        print(f"  2.6 IK 轴心挂骨骼: 需修正 {len(pivot_issues)} 个（HP/TP）")
         print(f"  3. 一键初始化（记录基准状态={args.record_states}）")
         print(f"  4. 绑定 {guitar.name} 到吉他物体")
         attachment = common.guitar_attachment(guitar)
         if attachment and attachment["bone"]:
-            print(f"  吉他挂接: {attachment['parent']} 的骨骼 {attachment['bone']}")
+            line = f"  吉他挂接: {attachment['parent']} 的骨骼 {attachment['bone']}"
+            if attachment.get("via"):
+                line += f"（经 {attachment['via']}）"
+            print(line)
         print(
             "  定位点: "
             + ("齐全" if not missing_points else f"缺少 {len(missing_points)} 个（需 --skip-points 才能继续）")
@@ -147,11 +165,35 @@ def main(argv=None):
             return 5
         print("  MMD 骨骼改造完成")
 
+    # 旧文件可能把控制器直接绑在吉他上，这里强制恢复子父子关系（幂等）
+    sub_fixed = common.ensure_sub_parents(armature)
+    print(
+        f"[2.4/4] 子父子关系: 修正 {len(sub_fixed)} 个"
+        + (f"（{', '.join(sub_fixed)}）" if sub_fixed else "（已就绪）")
+    )
+
     if args.align_hands:
         moved = common.align_hand_controllers(armature, base_state)
         worst = max(moved, key=lambda item: item["offset"]) if moved else None
         detail = f"，最大偏移 {worst['offset']:.6f} m ({worst['object']})" if worst else ""
         print(f"[2.5/4] 手部对齐: 调整 {len(moved)} 个控制器{detail}")
+
+    # 跳过 mmd2blender 时 HP/TP 不会自动挂骨骼，这里统一补齐（幂等）
+    pivots = common.attach_ik_pivots(armature)
+    detail = ", ".join(f"{item['object']}→{item['bone']}" for item in pivots)
+    print(f"[2.6/4] IK 轴心挂骨骼: 修正 {len(pivots)} 个" + (f"（{detail}）" if pivots else ""))
+
+    # 记录基准状态会把右手控制器依次摆到 0/end/3 位置且不还原，
+    # 先快照手部控制器，记录完成后恢复，避免记录完手部对齐反而变差。
+    control_objs = [
+        bpy.data.objects[item["object"]]
+        for item in common.hand_targets(base_state)
+        if item["object"] in bpy.data.objects
+    ]
+    control_objs += [
+        bpy.data.objects[name] for name in common.PIVOT_BONES if name in bpy.data.objects
+    ]
+    hand_snapshot = common.snapshot_world(control_objs)
 
     print(f"[3/4] 一键初始化（记录基准状态={args.record_states}）")
     result = one_click_initialize(enum, record_states=args.record_states)
@@ -163,6 +205,9 @@ def main(argv=None):
         print(f"  基准状态: 左手 {states['left']} 组，右手 {states['right']} 个")
         if result.get("right_states_skipped"):
             print("  [WARN] 定位点无效，右手基准状态未记录")
+    if args.record_states:
+        common.restore_world(hand_snapshot)
+        print("  已恢复手部控制器到记录前的位置")
 
     print("[4/4] 绑定到吉他物体")
     bind_result = bind_guitar_objects(guitar, bind=True)
@@ -172,8 +217,11 @@ def main(argv=None):
         f"跳过 {len(bind_result['skipped'])} 个"
     )
     if not bind_result["bound"] and not fixed:
-        print("[FAIL] 没有对象被绑定，请检查控制器是否已创建、吉他是否选对")
-        return 6
+        if bind_result["skipped"]:
+            print("  全部对象已处于正确绑定状态")
+        else:
+            print("[FAIL] 没有对象被绑定，请检查控制器是否已创建、吉他是否选对")
+            return 6
 
     if args.save_as:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(args.save_as))
