@@ -319,10 +319,12 @@ def move_objs_to_bones(armature):
             print("TP_" + suffix + "已设置成Tar_手首骨骼的子级")
 
     for suffix in ["L", "R"]:
-        move_obj_to_bone_position(armature, "ひじ."+suffix, "H_"+suffix)
+        # H 是手臂 IK 目标，IK 作用在 MCH_ひじ（肘→腕）上，目标点必须落在它的尾端（手腕）。
+        # 之前用 ひじ 的尾端会把目标放在前臂中段，手臂会为了把手腕缩进去而异常弯曲。
+        move_obj_to_bone_position(armature, "MCH_ひじ."+suffix, "H_"+suffix)
         move_obj_to_bone_position(
             armature, "Tar_肩."+suffix, "HP_"+suffix)
-        move_obj_to_bone_position(armature, "ひじ."+suffix, "H_rotation"+suffix)
+        move_obj_to_bone_position(armature, "MCH_ひじ."+suffix, "H_rotation_"+suffix)
         move_obj_to_bone_position(armature, "親指２."+suffix, "T_"+suffix)
         move_obj_to_bone_position(armature, "人指３."+suffix, "I_"+suffix)
         move_obj_to_bone_position(armature, "中指３."+suffix, "M_"+suffix)

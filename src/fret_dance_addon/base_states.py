@@ -1262,7 +1262,7 @@ GUITAR_CONTROLLER_NAMES = (
     'H_R',
     'H_rotation_L', 'H_rotation_R',
     'I_L', 'M_L', 'R_L', 'P_L',
-    'T_R', 'TP_R', 'I_R', 'M_R', 'R_R', 'P_R',
+    'T_R', 'I_R', 'M_R', 'R_R', 'P_R',
 )
 
 
@@ -1292,35 +1292,73 @@ def collect_guitar_binding_objects() -> list:
             for name in dict.fromkeys(names) if name in bpy.data.objects]
 
 
+def _is_identity_matrix(matrix, tolerance: float = 1e-6) -> bool:
+    """判断4x4矩阵是否为单位阵（允许浮点误差）"""
+    return all(abs(matrix[row][col] - (1.0 if row == col else 0.0)) <= tolerance
+               for row in range(4) for col in range(4))
+
+
+def _set_world_parent(obj, parent, matrix_world=None) -> None:
+    """
+    把obj挂到parent下并保持世界变换不变。
+    parent inverse 必须保持单位阵：若写入父级世界矩阵的逆，Blender 里看起来正常，
+    但局部矩阵存的是世界值，后续再挂父级或导出时会被父级再乘一遍。
+    matrix_world 传入绑定前的快照，避免父级刚改过、子级世界矩阵还没刷新时读到中间值。
+    """
+    if matrix_world is None:
+        matrix_world = obj.matrix_world.copy()
+    obj.parent = parent
+    obj.parent_type = 'OBJECT'
+    obj.parent_bone = ''
+    obj.matrix_parent_inverse = mathutils.Matrix.Identity(4)
+    bpy.context.view_layer.update()
+    obj.matrix_world = matrix_world
+    # 立刻刷新，确保后续处理的子物体读到的是更新后的父级世界矩阵
+    bpy.context.view_layer.update()
+
+
 def bind_guitar_objects(guitar_obj, bind: bool = True) -> dict:
     """
     把吉他定位点与控制器绑定（parent）到吉他物体上，保持世界位置不变，
     吉他移动时定位点与控制器跟随移动。bind=False时解除与该物体的父子关系（同样保持世界位置）。
-    返回{'bound'/'unbound': 操作的物体名列表, 'skipped': 已处于目标状态而跳过的物体名列表}
+    已绑定但 parent inverse 不是单位阵的物体（旧版本绑定留下的）会被原地修正。
+    返回{'bound'/'unbound': 操作的物体名列表, 'fixed': 修正 parent inverse 的物体名列表,
+    'skipped': 已处于目标状态而跳过的物体名列表}
     """
     action = 'bound' if bind else 'unbound'
-    result = {action: [], 'skipped': []}
+    result = {action: [], 'fixed': [], 'skipped': []}
 
-    for obj in collect_guitar_binding_objects():
-        matrix_world = obj.matrix_world.copy()
+    objects = collect_guitar_binding_objects()
+    # 先统一快照世界矩阵：修正父级会瞬时改变子级世界矩阵，逐条读取会拿到中间值
+    world_before = {obj.name: obj.matrix_world.copy() for obj in objects}
+    for obj in objects:
+        matrix_world = world_before[obj.name]
         if bind:
             if obj.parent == guitar_obj:
-                result['skipped'].append(obj.name)
+                if _is_identity_matrix(obj.matrix_parent_inverse):
+                    result['skipped'].append(obj.name)
+                else:
+                    _set_world_parent(obj, guitar_obj, matrix_world)
+                    result['fixed'].append(obj.name)
                 continue
             if obj.parent is not None and obj.parent.name in GUITAR_CONTROLLER_NAMES:
-                # 已挂在其他控制器下（一键初始化配置的子父子关系），随父级一起跟随吉他
-                result['skipped'].append(obj.name)
+                # 已挂在其他控制器下（一键初始化配置的子父子关系），随父级一起跟随吉他；
+                # 顺带修正旧绑定留下的非单位 parent inverse
+                if _is_identity_matrix(obj.matrix_parent_inverse):
+                    result['skipped'].append(obj.name)
+                else:
+                    _set_world_parent(obj, obj.parent, matrix_world)
+                    result['fixed'].append(obj.name)
                 continue
-            # 设置parent后重设世界矩阵补偿（兼容绑定前已有父物体的情形），保持世界位置不变
-            obj.parent = guitar_obj
-            obj.matrix_parent_inverse = guitar_obj.matrix_world.inverted()
-            obj.matrix_world = matrix_world
+            # 设置parent后重设世界矩阵补偿，保持世界位置不变
+            _set_world_parent(obj, guitar_obj, matrix_world)
         else:
             if obj.parent != guitar_obj:
                 result['skipped'].append(obj.name)
                 continue
             obj.parent = None
             obj.matrix_world = matrix_world
+            bpy.context.view_layer.update()
         result[action].append(obj.name)
 
     return result

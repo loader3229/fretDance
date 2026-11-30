@@ -156,13 +156,18 @@ class FRET_DANCE_OT_bind_guitar(Operator):
     def execute(self, context):
         guitar_obj = context.object
         result = bind_guitar_objects(guitar_obj, bind=True)
-        bound, skipped = result['bound'], result['skipped']
+        bound = result['bound']
+        fixed = result.get('fixed', [])
+        skipped = result['skipped']
+        parts = []
         if bound:
-            self.report(
-                {'INFO'}, f"已把{len(bound)}个定位点/控制器绑定到 {guitar_obj.name}，移动吉他即可带动它们")
-        else:
-            self.report(
-                {'WARNING'}, f"没有可绑定的物体（{len(skipped)}个已绑定在 {guitar_obj.name} 上）。请先创建吉他定位点与控制器")
+            parts.append(f"已把{len(bound)}个定位点/控制器绑定到 {guitar_obj.name}")
+        if fixed:
+            parts.append(f"修正了{len(fixed)}个旧绑定的父级逆矩阵")
+        if not parts:
+            parts.append(
+                f"没有可绑定的物体（{len(skipped)}个已绑定在 {guitar_obj.name} 上）。请先创建吉他定位点与控制器")
+        self.report({'INFO' if bound or fixed else 'WARNING'}, "；".join(parts))
         return {'FINISHED'}
 
 
