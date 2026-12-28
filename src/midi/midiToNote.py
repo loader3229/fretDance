@@ -119,12 +119,24 @@ def midiToGuitarNotes(midiFilePath: str, useTracks: List[int], useChannel: int =
     :param useChannel: channel number to use. 使用的通道编号，如果使用-1表示不限制
     :return: notes and beat in the midi file. 返回midi文件中指定轨道的音符和时间信息
     """
+    midFile = MidiFile(midiFilePath)
+    if not useTracks:
+        raise ValueError("at least one track number must be provided")
+
     midTracks = []
-    try:
-        for track in useTracks:
-            midTracks.append(MidiFile(midiFilePath).tracks[track])
-    except:
-        midTracks.append(MidiFile(midiFilePath).tracks[0])
+    invalid_tracks = []
+    for track in useTracks:
+        if 0 <= track < len(midFile.tracks):
+            midTracks.append(midFile.tracks[track])
+        else:
+            invalid_tracks.append(track)
+
+    if invalid_tracks:
+        raise ValueError(
+            f"invalid track number(s) {invalid_tracks}: '{midiFilePath}' has "
+            f"{len(midFile.tracks)} tracks (valid range 0.."
+            f"{len(midFile.tracks) - 1})"
+        )
 
     notes_map = []
     pitch_wheel_map = []

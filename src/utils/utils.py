@@ -146,6 +146,10 @@ def verifyValidCombination(combination: List[Dict[str, int]]) -> bool:
     # 去掉combination里不包含手指的元素
     combination = list(filter(lambda x: "finger" in x, combination))
 
+    # 空弦音（fret=0）不需要按弦，不应分配手指
+    if any(note["fret"] == 0 for note in combination):
+        return False
+
     if len(combination) < 2:
         return True
 
@@ -166,24 +170,31 @@ def verifyValidCombination(combination: List[Dict[str, int]]) -> bool:
     # 将List转化成对象
     fingerFretDict = {}
     for note in combination:
-        if note["finger"] in fingerFretDict:
+        finger = note["finger"]
+        if finger in fingerFretDict:
             # 如果同一个手指按了不同的品，返回false
-            if fingerFretDict[note["finger"]]["fret"] != note["fret"]:
+            if fingerFretDict[finger]["fret"] != note["fret"]:
                 return False
             else:
-                fingerFretDict[note["finger"]] = {
+                fingerFretDict[finger] = {
                     "fret": note["fret"],
                     "string": note["index"]
                 }
+        else:
+            # 首次遇到该手指，记录其品位与弦
+            fingerFretDict[finger] = {
+                "fret": note["fret"],
+                "string": note["index"]
+            }
 
     # 如果中指和无名指都在按弦而且两者相差大于1，返回false
-    if "2" in fingerFretDict and "3" in fingerFretDict and fingerFretDict["3"]["fret"]-1 > fingerFretDict["2"]["fret"]:
+    if 2 in fingerFretDict and 3 in fingerFretDict and fingerFretDict[3]["fret"]-1 > fingerFretDict[2]["fret"]:
         return False
     # 如果食指和中指都在按弦而且两者相差大于1，返回false
-    if "1" in fingerFretDict and "2" in fingerFretDict and fingerFretDict["2"]["fret"]-1 > fingerFretDict["1"]["fret"]:
+    if 1 in fingerFretDict and 2 in fingerFretDict and fingerFretDict[2]["fret"]-1 > fingerFretDict[1]["fret"]:
         return False
     # 如果食指和无名指都在按弦而且两者相差大于1，返回false
-    if "3" in fingerFretDict and "4" in fingerFretDict and fingerFretDict["4"]["fret"]-1 > fingerFretDict["3"]["fret"] and abs(fingerFretDict["4"]["string"]-fingerFretDict["3"]["string"]) > 1:
+    if 3 in fingerFretDict and 4 in fingerFretDict and fingerFretDict[4]["fret"]-1 > fingerFretDict[3]["fret"] and abs(fingerFretDict[4]["string"]-fingerFretDict[3]["string"]) > 1:
         return False
 
     # if no above situation, return true. 以上情况都没有发生，返回true.

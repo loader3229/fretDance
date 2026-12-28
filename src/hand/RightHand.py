@@ -1,4 +1,4 @@
-from typing import List, Dict, Union, Any
+from typing import List, Dict, Any
 import itertools
 from numpy import array, linalg
 import numpy as np

@@ -184,7 +184,7 @@ class FRET_DANCE_OT_unbind_guitar(Operator):
     def execute(self, context):
         guitar_obj = context.object
         result = bind_guitar_objects(guitar_obj, bind=False)
-        unbound, skipped = result['unbound'], result['skipped']
+        unbound = result['unbound']
         if unbound:
             self.report(
                 {'INFO'}, f"已解除{len(unbound)}个定位点/控制器与 {guitar_obj.name} 的绑定")
