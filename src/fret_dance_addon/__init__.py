@@ -319,7 +319,7 @@ class FRET_DANCE_OT_import_info(Operator, ImportHelper):
         try:
             # 导入控制器信息
             base_state.import_controller_info(self.filepath)
-        except:
+        except Exception:
             self.report({'ERROR'}, "Import Controller Info Error")
             return {'CANCELLED'}
 

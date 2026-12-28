@@ -197,7 +197,7 @@ def insert_values(fingerInfos):
                 value = mathutils.Vector(value)
                 obj.location = value
                 obj.keyframe_insert(data_path="location")
-        except:
+        except Exception:
             pass
 
 

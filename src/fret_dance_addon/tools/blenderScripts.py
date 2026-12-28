@@ -577,13 +577,17 @@ def set_right_controller_info_to_position_balls(hand_position: int, use_new_meth
             print(f"Error: {e}")
 
 
-def add_random_rotation(time_range: int, time_step: int):
+def add_random_rotation(time_range: int, time_step: int, seed: int | None = None):
     """
     useage:这个方法用于在blender中给头发和裙子添加一些摆动效果
+    :param seed: optional seed making the random sway reproducible.
     """
     import random
     import bpy  # type: ignore
     import mathutils
+
+    # Dedicated RNG instance so the global random module is not touched.
+    rng = random.Random(seed)
 
     # 获取所有选中的骨骼
     selected_bones = bpy.context.selected_pose_bones_from_active_object
@@ -596,7 +600,7 @@ def add_random_rotation(time_range: int, time_step: int):
             pose_bone.rotation_mode = 'XYZ'
 
             pose_bone.rotation_euler = mathutils.Euler(
-                [random.random()*0.05, random.random()*0.05, random.random()*0.05])
+                [rng.random()*0.05, rng.random()*0.05, rng.random()*0.05])
             pose_bone.keyframe_insert(data_path="rotation_euler")
 
     end_frame = time_range + time_step
@@ -758,7 +762,7 @@ def check_missing_texture(missing_file):
                         if node.image.name_full == missing_file:
                             print('Material', mat.name,
                                   f'uses the missing texture {missing_file}')
-        except:
+        except AttributeError:
             print(mat.name, 'has no node tree')
 
 

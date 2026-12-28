@@ -45,7 +45,8 @@ def calculate_frame(tempo_changes, ticks_per_beat, FPS, real_tick) -> int:
         # 累加帧数
         total_frames += frames
 
-    return total_frames
+    # Frame numbers are discrete integer indices, never fractional frames.
+    return int(round(total_frames))
 
 
 def get_tempo_changes(midiFilePath: str):
@@ -185,13 +186,14 @@ def midiToGuitarNotes(midiFilePath: str, useTracks: List[int], useChannel: int =
     return notes_map, pitch_wheel_map, messages
 
 
-def processedNotes(chordNotes: list[int], min: int, max: int) -> list[int]:
+def processedNotes(chordNotes: list[int], min: int, max: int, seed: int | None = None) -> list[int]:
     """
     :param chordNotes: multiple notes in a chord. 和弦中的多个音符
+    :param seed: optional seed for reproducible random note removal. 随机精简的可选种子
     :return: simplified notes. 精简后的音符
     """
     compressed = compressNotes(chordNotes, min, max)
-    simplified = simplifyNotes(compressed)
+    simplified = simplifyNotes(compressed, seed)
     return simplified
 
 
@@ -215,48 +217,50 @@ def compressNotes(chordNotes: List[int], min: int = 36, max: int = 88) -> List[i
     return result
 
 
-def simplifyNotes(chordNotes: List[int]) -> List[int]:
-    """
-    :param chordNotes: input notes. 输入音符
-    :return: simplified notes. 精简后的音符
-    """
+def simplifyNotes(chordNotes: List[int], seed: int | None = None) -> List[int]:
     """
     here is the rule of simplifying notes:
-    1. if the number of notes is not greater than 6, return the notes directly.    
-    2. remove the notes that are octves of the lowest note or the highest note.
-    3. if there are still notes need to be removed, randomly remove the notes from the middle notes.
-    
+    1. if the number of notes is not greater than 6, return the notes directly.
+    2. remove the notes that are octaves of the lowest note or the highest note.
+    3. if there are still notes to remove, randomly remove middle notes.
+
     精简音符的规则如下：
     1. 如果音符数量不大于6，直接返回音符。
     2. 移除与最低音或者最高音有八度关系的音符。
     3. 如果还有音符需要移除，随机从中间音符里挑出来需要移除的音符。
+
+    :param seed: optional seed making the random removal reproducible.
     """
     if len(chordNotes) <= 6:
         return chordNotes
 
     lowestNote = chordNotes[0]
     highestNote = chordNotes[-1]
-    middleNotes = chordNotes[1:-2]
+    # Middle notes are every note strictly between the lowest and highest.
+    middleNotes = chordNotes[1:-1]
     numberOfNotesNeedRemove = len(chordNotes) - 6
+    # A dedicated RNG instance keeps the global random module untouched.
+    rng = random.Random(seed)
+
+    remaining = []
     numberOfNoteRemoved = 0
-
     for note in middleNotes:
-        # 如果中间音符与最高音或者最高低有八度关系，可以移除
-        if note - lowestNote % 12 == 0 or highestNote - note % 12 == 0:
-            middleNotes.remove(note)
+        # Parentheses are required: modulo binds tighter than subtraction.
+        isOctave = ((note - lowestNote) % 12 == 0
+                    or (highestNote - note) % 12 == 0)
+        if numberOfNoteRemoved < numberOfNotesNeedRemove and isOctave:
             numberOfNoteRemoved += 1
-        if numberOfNoteRemoved == numberOfNotesNeedRemove:
-            break
+        else:
+            # Build a new list instead of removing while iterating.
+            remaining.append(note)
 
-    # 如果经过上面的步骤，还有音符需要移除，那么随机从中间音符里挑出来需要移除的音符。
-    while numberOfNoteRemoved < numberOfNotesNeedRemove:
-        randomIndex = random.randint(0, len(middleNotes) - 1)
-        middleNotes.pop(randomIndex)
+    # If notes still need removing, pick them randomly from the remaining ones.
+    while numberOfNoteRemoved < numberOfNotesNeedRemove and remaining:
+        randomIndex = rng.randint(0, len(remaining) - 1)
+        remaining.pop(randomIndex)
         numberOfNoteRemoved += 1
 
-    result = [lowestNote] + middleNotes + [highestNote]
-
-    return result
+    return [lowestNote] + remaining + [highestNote]
 
 
 if __name__ == '__main__':

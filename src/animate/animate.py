@@ -7,15 +7,18 @@ from ..utils.utils import lerp_by_fret, slerp
 from typing import Any
 
 
-def leftHand2Animation(avatar: str, recorder: str, animation_json_path: str, FPS: float, max_string_index: int, disable_barre: bool = True) -> None:
+def leftHand2Animation(avatar: str, recorder: str, animation_json_path: str, FPS: float, max_string_index: int, disable_barre: bool = True, seed: int | None = None) -> None:
     """
     :params recorder: the path of the recorder file
     :params animation_json_path: the path of the file store information for animation
     :params BPM: the BPM of the music
-    :params FPS: the FPS of the animation"""
+    :params FPS: the FPS of the animation
+    :params seed: optional seed making the small random jitter reproducible."""
     json_file = f'asset\\controller_infos\\{avatar}.json'
     with open(json_file, "r") as f:
         avatar_data = json.load(f)
+    # Dedicated generator for the tiny rest/init jitter; deterministic with seed.
+    rng = np.random.default_rng(seed)
     finger_position_p0 = array(avatar_data['LEFT_FINGER_POSITIONS']["P0"])
     finger_position_p1 = array(avatar_data['LEFT_FINGER_POSITIONS']["P1"])
     finger_position_p2 = array(avatar_data['LEFT_FINGER_POSITIONS']["P2"])
@@ -90,7 +93,7 @@ def leftHand2Animation(avatar: str, recorder: str, animation_json_path: str, FPS
         if i == 0:
             # 创建初始状态（所有手指处于休息状态）
             init_state = create_init_state(
-                avatar_data, item, normal, max_string_index, pitchwheel, press_distance, disable_barre)
+                avatar_data, item, normal, max_string_index, pitchwheel, press_distance, disable_barre, rng)
             data_for_animation.append({
                 "frame": 0,
                 "fingerInfos": init_state,
@@ -120,7 +123,8 @@ def leftHand2Animation(avatar: str, recorder: str, animation_json_path: str, FPS
             init_state=init_state,
             pitchwheel=pitchwheel,
             next_pitchwheel=handDicts[i +
-                                      1].get("pitchwheel", 0) if i != len(handDicts) - 1 else 0
+                                      1].get("pitchwheel", 0) if i != len(handDicts) - 1 else 0,
+            rng=rng,
         )
 
         # 将插值帧添加到动画数据中
@@ -131,7 +135,7 @@ def leftHand2Animation(avatar: str, recorder: str, animation_json_path: str, FPS
         json.dump(data_for_animation, f)
 
 
-def create_init_state(avatar_data, item, normal, max_string_index, pitchwheel, press_distance, disable_barre):
+def create_init_state(avatar_data, item, normal, max_string_index, pitchwheel, press_distance, disable_barre, rng):
     """创建初始状态（所有手指处于休息位置）"""
     # 复制当前状态作为基础
     init_finger_infos = animatedLeftHand(
@@ -157,7 +161,7 @@ def create_init_state(avatar_data, item, normal, max_string_index, pitchwheel, p
 
     # 休息状态的手可以往后一点点位置
     current_H_position = array(init_finger_infos["H_L"])
-    random_vector = np.random.rand(3)
+    random_vector = rng.random(3)
     random_vector = random_vector / np.linalg.norm(random_vector)
     current_H_position += random_vector * press_distance * 0.5
     init_finger_infos["H_L"] = current_H_position.tolist()
@@ -167,7 +171,7 @@ def create_init_state(avatar_data, item, normal, max_string_index, pitchwheel, p
 
 def interpolate_left_hand_frames(current_frame, next_frame, current_beat_state, next_ready_state,
                                  finger_index_set_need_to_change, normal, press_distance, press_duration, action_duration, rest_duration,
-                                 is_first_action, init_state, pitchwheel, next_pitchwheel):
+                                 is_first_action, init_state, pitchwheel, next_pitchwheel, rng):
     """根据通用插帧逻辑生成左手动画帧"""
     frames_to_insert = []
 
@@ -187,7 +191,7 @@ def interpolate_left_hand_frames(current_frame, next_frame, current_beat_state, 
         rest_time = current_frame + rest_duration
         # 创建rest状态（抬指状态）
         rest_state = create_rest_state(
-            current_beat_state, press_distance, finger_index_set_need_to_change, normal)
+            current_beat_state, press_distance, finger_index_set_need_to_change, normal, rng)
         frames_to_insert.append({
             "frame": rest_time,
             "fingerInfos": current_beat_state,
@@ -204,7 +208,7 @@ def interpolate_left_hand_frames(current_frame, next_frame, current_beat_state, 
     if T >= rest_duration + action_duration+press_duration:
         # 创建rest状态（抬指状态）
         rest_state = create_rest_state(
-            current_beat_state, press_distance, finger_index_set_need_to_change, normal)
+            current_beat_state, press_distance, finger_index_set_need_to_change, normal, rng)
 
         rest_start_time = next_time - press_duration - action_duration-rest_duration
         rest_end_time = next_time - press_duration - action_duration
@@ -238,7 +242,7 @@ def interpolate_left_hand_frames(current_frame, next_frame, current_beat_state, 
 
         # 创建rest状态（抬指状态）
         rest_state = create_rest_state(
-            current_beat_state, press_distance, finger_index_set_need_to_change, normal)
+            current_beat_state, press_distance, finger_index_set_need_to_change, normal, rng)
         frames_to_insert.append({
             "frame": rest_end_time,
             "fingerInfos": rest_state,
@@ -265,7 +269,7 @@ def interpolate_left_hand_frames(current_frame, next_frame, current_beat_state, 
     return frames_to_insert
 
 
-def create_rest_state(beat_state, press_distance, finger_index_set_need_to_change, normal):
+def create_rest_state(beat_state, press_distance, finger_index_set_need_to_change, normal, rng):
     """创建手指抬高的休息状态"""
     # 复制当前状态
     rest_state = beat_state.copy()
@@ -290,7 +294,7 @@ def create_rest_state(beat_state, press_distance, finger_index_set_need_to_chang
 
     # rest状态的手随机动一点
     current_H_Position = array(rest_state['H_L'])
-    random_vector = np.random.rand(3)
+    random_vector = rng.random(3)
     random_vector = random_vector / np.linalg.norm(random_vector)
     current_H_Position += random_vector * press_distance * 0.25
     rest_state['H_L'] = current_H_Position.tolist()

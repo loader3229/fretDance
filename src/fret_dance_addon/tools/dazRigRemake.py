@@ -84,7 +84,7 @@ def create_face_bone_collections():
         for bone in armature.bones:
             if find_bone_in_hierarchy(bone, "head"):
                 face_collection.assign(bone)
-    except:
+    except Exception:
         print("Face collection not found")
 
 # 第五步，生成手臂的MCH骨骼
@@ -235,7 +235,7 @@ def creat_wrist_MCH_bones(Genesis_version):
     for suffix in suffixs:
         try:
             creat_wrist_MCH_bone(wrist_name, suffix, Genesis_version)
-        except:
+        except Exception:
             print(wrist_name, suffix)
 
 
@@ -366,7 +366,7 @@ def add_constraints(Genesis_version):
             try:
                 add_copy_rotation(task['bone_name'], target_name, suffix,
                                   task['isY'], task['influence'])
-            except:
+            except Exception:
                 print(task['bone_name'], target_name, suffix)
 
 
@@ -462,7 +462,7 @@ def add_locked_tracks(armature_name):
             try:
                 add_locked_track(task['bone_name'], task['target_name'], suffix,
                                  task['influence'])
-            except:
+            except Exception:
                 print(task['bone_name'], task['target_name'], suffix)
 
 

@@ -22,11 +22,11 @@ class RightHand():
         self.isArpeggio = isArpeggio
         self.is_playing_bass = is_playing_bass
 
-    def validateRightHand(self, usedFingers: list[str] = [], rightFingerPositions: list[int] = []) -> bool:
+    def validateRightHand(self, usedFingers: list[str] | None = None, rightFingerPositions: list[int] | None = None) -> bool:
 
-        if len(rightFingerPositions) == 0:
+        if rightFingerPositions is None or len(rightFingerPositions) == 0:
             rightFingerPositions = self.rightFingerPositions
-        if len(usedFingers) == 0:
+        if usedFingers is None or len(usedFingers) == 0:
             usedFingers = self.usedFingers
 
         return self.validateRightHandByFingerPositions(usedFingers, rightFingerPositions, False)
@@ -107,7 +107,9 @@ class RightHand():
         return True
 
 
-def finger_string_map_generator(allFingers: List[str], touchedStrings: List[int], unusedFingers: List[str], allStrings: List[int], prev_finger_string_map: List[Dict[str, Any]] = []):
+def finger_string_map_generator(allFingers: List[str], touchedStrings: List[int], unusedFingers: List[str], allStrings: List[int], prev_finger_string_map: List[Dict[str, Any]] | None = None):
+    if prev_finger_string_map is None:
+        prev_finger_string_map = []
     if touchedStrings == []:
         for result in rest_finger_string_map_generator(unusedFingers, allStrings, prev_finger_string_map):
             yield result
@@ -144,10 +146,12 @@ def finger_string_map_generator(allFingers: List[str], touchedStrings: List[int]
                 yield current_pairing + result
 
 
-def rest_finger_string_map_generator(unusedFingers: List[str], allStrings: List[int], prev_finger_string_map: List[Dict[Any, Any]] = []):
+def rest_finger_string_map_generator(unusedFingers: List[str], allStrings: List[int], prev_finger_string_map: List[Dict[Any, Any]] | None = None):
     """
     这个方法是将剩余的不拨弦的手指与弦进行配对
     """
+    if prev_finger_string_map is None:
+        prev_finger_string_map = []
 
     if unusedFingers == []:
         yield []

@@ -22,7 +22,7 @@ guitar_type_options = {
 }
 
 
-def check_and_exec(avatar, midiFilePath, track_numbers, channel_number, FPS, guitar_type, use_custom_string_notes, custom_string_notes, octave_down_checkbox, capo_number) -> str:
+def check_and_exec(avatar, midiFilePath, track_numbers, channel_number, FPS, guitar_type, use_custom_string_notes, custom_string_notes, octave_down_checkbox, capo_number, seed) -> str:
     # 根据复选框的值决定使用哪个弦音高
     if use_custom_string_notes:
         guitar_string_notes = custom_string_notes.replace(' ', '').split(',')
@@ -37,12 +37,12 @@ def check_and_exec(avatar, midiFilePath, track_numbers, channel_number, FPS, gui
     # 将track_numbers转换为列表
     try:
         track_number_list = [int(track) for track in track_numbers.split(',')]
-    except:
+    except ValueError:
         return "Invalid track number: " + track_numbers
 
     midi_path = "asset/midi/" + midiFilePath + ".mid"
     result = main(avatar, midi_path, track_number_list,
-                  channel_number, FPS, guitar_string_notes, octave_down_checkbox, capo_number)
+                  channel_number, FPS, guitar_string_notes, octave_down_checkbox, capo_number, seed)
     return result
 
 
@@ -81,6 +81,10 @@ with gr.Blocks() as demo:
             # 原曲变调夹是在几品
             capo_number = gr.Number(
                 minimum=0, maximum=12, value=0, step=1, label="capo number 原曲变调夹是在几品")
+            # 随机种子：固定后同一输入可复现结果，留空则随机
+            seed_number = gr.Number(
+                minimum=0, maximum=2**31 - 1, value=0, step=1,
+                label="seed 随机种子，固定后结果可复现")
 
         # 创建一个新的容器
         with gr.Column() as custom_string_notes_container:
@@ -100,7 +104,7 @@ with gr.Blocks() as demo:
         output_textbox = gr.Textbox(label="输出结果")
 
         submit_button.click(check_and_exec, inputs=[
-            avatar_dropdown, midi_dropdown, track_numbers, channel_number, fps_number, guitar_type_dropdown, use_custom_string_notes_checkbox, custom_string_notes_textbox, octave_down_checkbox, capo_number], outputs=[output_textbox])
+            avatar_dropdown, midi_dropdown, track_numbers, channel_number, fps_number, guitar_type_dropdown, use_custom_string_notes_checkbox, custom_string_notes_textbox, octave_down_checkbox, capo_number, seed_number], outputs=[output_textbox])
 
 
 demo.launch(inbrowser=True)

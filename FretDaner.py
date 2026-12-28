@@ -15,14 +15,14 @@ from src.midi.midiToNote import calculate_frame, get_tempo_changes, midiToGuitar
 from src.utils.utils import convertChordTofingerPositions, convertNotesToChord
 
 
-def generateLeftHandRecoder(guitarNote, guitar: Guitar, handPoseRecordPool: HandPoseRecordPool, current_recoreder_num: int, previous_recoreder_num: int):
+def generateLeftHandRecoder(guitarNote, guitar: Guitar, handPoseRecordPool: HandPoseRecordPool, current_recoreder_num: int, previous_recoreder_num: int, seed=None):
     notes = guitarNote.get("notes", False)
     if notes == False:
         return current_recoreder_num, previous_recoreder_num
     real_tick = guitarNote["real_tick"]
     min_note = guitar.guitarStrings[-1].getBaseNote()
     max_note = guitar.guitarStrings[0].getBaseNote() + 22
-    notes = processedNotes(notes, min_note, max_note)
+    notes = processedNotes(notes, min_note, max_note, seed)
 
     # calculate all possible chords, including the position information of notes on the guitar. 计算所有可能的和弦,包含音符在吉他上的位置信息。
     chords = convertNotesToChord(notes, guitar)
@@ -99,12 +99,12 @@ def generateLeftHandRecoder(guitarNote, guitar: Guitar, handPoseRecordPool: Hand
     return current_recoreder_num, previous_recoreder_num
 
 
-def update_recorder_pool(total_steps: int, guitar: Guitar, handPoseRecordPool: HandPoseRecordPool, notes_map, current_recoreder_num, previous_recoreder_num):
+def update_recorder_pool(total_steps: int, guitar: Guitar, handPoseRecordPool: HandPoseRecordPool, notes_map, current_recoreder_num, previous_recoreder_num, seed=None):
     with tqdm(total=total_steps, desc="Processing", ncols=100, unit="step") as progress:
         for i in range(0, total_steps):
             guitarNote = notes_map[i]
             current_recoreder_num, previous_recoreder_num = generateLeftHandRecoder(
-                guitarNote, guitar, handPoseRecordPool, current_recoreder_num, previous_recoreder_num)
+                guitarNote, guitar, handPoseRecordPool, current_recoreder_num, previous_recoreder_num, seed)
             progress.update(1)
 
 
@@ -223,7 +223,7 @@ def leftHand2ElectronicRightHand(left_hand_recorder_file, right_hand_recorder_fi
         json.dump(result, f, indent=4)
 
 
-def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number: int, FPS: int, guitar_string_notes: List[str], octave_down_checkbox: bool, capo_number: int) -> str:
+def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number: int, FPS: int, guitar_string_notes: List[str], octave_down_checkbox: bool, capo_number: int, seed: int | None = None) -> str:
     filename = midiFilePath.split("/")[-1].split(".")[0]
     track_number_string = "_".join([str(i) for i in track_number])
     notes_map_file = f"output/midi_info/{filename}_{track_number_string}_notes_map.json"
@@ -285,7 +285,7 @@ def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number
     print('开始生成左手按弦数据')
 
     update_recorder_pool(total_steps, guitar, handPoseRecordPool, notes_map, current_recoreder_num,
-                         previous_recoreder_num)
+                         previous_recoreder_num, seed)
 
     # after all iterations, read the best solution in the recorder pool. 全部遍历完以后，读取记录池中的最优解。
     bestHandPoseRecord = handPoseRecordPool.curHandPoseRecordPool[0]
@@ -305,7 +305,7 @@ def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number
         addPitchwheel(left_hand_recorder_file, pitch_wheel_map)
 
     leftHand2Animation(avatar, left_hand_recorder_file,
-                       left_hand_animation_file, FPS, max_string_index, False)
+                       left_hand_animation_file, FPS, max_string_index, False, seed)
 
     # 下面是处理右手的部分，右手要视情况分电吉他与古典吉他两种情况处理。
     print('开始生成右手演奏数据')
