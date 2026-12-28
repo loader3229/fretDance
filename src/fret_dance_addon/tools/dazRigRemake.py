@@ -241,7 +241,6 @@ def creat_wrist_MCH_bones(Genesis_version):
 
 # 从这里开始的步骤要先从其它文件导入controller以后才能执行
 def change_hand_bone_rotation():
-    armature = bpy.data.armatures[0]
     # 选中armature以后进入POSE模式
     bpy.ops.object.mode_set(mode='POSE')
 
@@ -254,7 +253,6 @@ def change_hand_bone_rotation():
 
 
 def add_constraints(Genesis_version):
-    armature = bpy.data.armatures[0]
     # 选中armature以后进入POSE模式
     bpy.ops.object.mode_set(mode='POSE')
 

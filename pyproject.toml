@@ -10,3 +10,24 @@ dependencies = [
     "numpy>=2.2.6",
     "tqdm>=4.67.1",
 ]
+
+[tool.ruff]
+# A relaxed line length keeps the many existing long lines from blocking CI;
+# tighten this together with later cleanup passes.
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+# Classic, high-signal rules: pycodestyle errors, pyflakes, warnings, imports.
+select = ["E", "F", "W", "I"]
+# Existing issues deferred to later cleanup steps (correctness/formatting).
+ignore = [
+    "E501",  # long lines
+    "E711", "E712", "E713",  # comparison style (None/True/False, not in)
+    "E722",  # bare except
+    "W605",  # invalid escape sequence in add-on scripts
+    "W291", "W292", "W293",  # trailing/blank-line whitespace
+    "F541", "F632",  # f-string without placeholders, isinstance literal
+    "I001",  # import sorting
+]
+

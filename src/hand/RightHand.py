@@ -1,10 +1,9 @@
-from typing import List, Dict, Union, Any
+from typing import List, Dict, Any
 import itertools
-from numpy import array, linalg
+from numpy import array
 import numpy as np
-import json
-from src.utils.caculateCrossPoint import get_cross_point
-from src.utils.utils import getStringTouchPosition, slerp
+from ..utils.avatar_adapter import load_avatar_data
+from ..utils.utils import getStringTouchPosition, slerp
 
 RIGHT_FINGERS = {
     "p": 0,
@@ -480,9 +479,7 @@ def caculateRightHandFingers(avatar_data: dict, rightFingerPositions: List[int],
 
 
 def calculateRightPick(avatar: str, stringIndex: int, isArpeggio: bool, should_stay_at_lower_position: bool, guitar_max_string_index: int = 5) -> Dict:
-    json_file = f'asset/controller_infos/{avatar}.json'
-    with open(json_file, 'r') as f:
-        data = json.load(f)
+    data = load_avatar_data(avatar)
 
     result = {}
 

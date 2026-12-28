@@ -3,6 +3,7 @@ import os
 
 from FretDaner import main
 from src.midi.midiToNote import export_midi_info
+from src.utils.paths import CONTROLLER_INFO_DIR, MIDI_DIR, midi_path
 
 # 设定各弦音高的选项
 defalut_guitar_string_notes_options = ["e", "b", "G", "D", "A", "E1"]
@@ -40,8 +41,8 @@ def check_and_exec(avatar, midiFilePath, track_numbers, channel_number, FPS, gui
     except:
         return "Invalid track number: " + track_numbers
 
-    midi_path = "asset/midi/" + midiFilePath + ".mid"
-    result = main(avatar, midi_path, track_number_list,
+    midi_file = str(midi_path(midiFilePath))
+    result = main(avatar, midi_file, track_number_list,
                   channel_number, FPS, guitar_string_notes, octave_down_checkbox, capo_number)
     return result
 
@@ -50,9 +51,9 @@ def check_and_exec(avatar, midiFilePath, track_numbers, channel_number, FPS, gui
 def refresh_asset_files():
     global json_files, midi_files
     json_files = [f.split(".")[0] for f in os.listdir(
-        "asset/controller_infos") if f.endswith(".json")]
+        CONTROLLER_INFO_DIR) if f.endswith(".json")]
     midi_files = [f.replace(".mid", "")
-                  for f in os.listdir("asset/midi") if f.endswith(".mid")]
+                  for f in os.listdir(MIDI_DIR) if f.endswith(".mid")]
 
 
 refresh_asset_files()

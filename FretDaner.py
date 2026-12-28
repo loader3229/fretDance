@@ -1,5 +1,6 @@
 import itertools
 import json
+from pathlib import Path
 from typing import List
 from tqdm import tqdm
 
@@ -12,6 +13,15 @@ from src.hand.LeftFinger import LeftFinger
 from src.hand.LeftHand import LeftHand
 from src.hand.RightHand import RightHand, generatePossibleRightHands
 from src.midi.midiToNote import calculate_frame, get_tempo_changes, midiToGuitarNotes, processedNotes
+from src.utils.avatar_adapter import load_avatar_data
+from src.utils.paths import (
+    OUTPUT_HAND_ANIMATION_DIR,
+    OUTPUT_HAND_RECORDER_DIR,
+    OUTPUT_MIDI_INFO_DIR,
+    OUTPUT_STRING_RECORDER_DIR,
+    ensure_output_dirs,
+    midi_path,
+)
 from src.utils.utils import convertChordTofingerPositions, convertNotesToChord
 
 
@@ -224,19 +234,32 @@ def leftHand2ElectronicRightHand(left_hand_recorder_file, right_hand_recorder_fi
 
 
 def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number: int, FPS: int, guitar_string_notes: List[str], octave_down_checkbox: bool, capo_number: int) -> str:
-    filename = midiFilePath.split("/")[-1].split(".")[0]
+    ensure_output_dirs()
+    # Fail fast on an unknown avatar and warm the normalized-data cache.
+    load_avatar_data(avatar)
+
+    filename = Path(midiFilePath).stem
     track_number_string = "_".join([str(i) for i in track_number])
-    notes_map_file = f"output/midi_info/{filename}_{track_number_string}_notes_map.json"
-    messages_file = f"output/midi_info/{filename}_{track_number_string}_messages.json"
-    left_hand_recorder_file = f"output/hand_recorder/{filename}_{track_number_string}_lefthand_recorder.json"
-    left_hand_animation_file = f"output/hand_animation/{avatar}_{filename}_{track_number_string}_lefthand_animation.json"
-    right_hand_recorder_file = f"output/hand_recorder/{filename}_{track_number_string}_righthand_recorder.json"
-    right_hand_animation_file = f"output/hand_animation/{avatar}_{filename}_{track_number_string}_righthand_animation.json"
-    guitar_string_recorder_file = f"output/string_recorder/{filename}_{track_number_string}_guitar_string_recorder.json"
+    notes_map_file = OUTPUT_MIDI_INFO_DIR / f"{filename}_{track_number_string}_notes_map.json"
+    messages_file = OUTPUT_MIDI_INFO_DIR / f"{filename}_{track_number_string}_messages.json"
+    left_hand_recorder_file = OUTPUT_HAND_RECORDER_DIR / f"{filename}_{track_number_string}_lefthand_recorder.json"
+    left_hand_animation_file = OUTPUT_HAND_ANIMATION_DIR / f"{avatar}_{filename}_{track_number_string}_lefthand_animation.json"
+    right_hand_recorder_file = OUTPUT_HAND_RECORDER_DIR / f"{filename}_{track_number_string}_righthand_recorder.json"
+    right_hand_animation_file = OUTPUT_HAND_ANIMATION_DIR / f"{avatar}_{filename}_{track_number_string}_righthand_animation.json"
+    guitar_string_recorder_file = OUTPUT_STRING_RECORDER_DIR / f"{filename}_{track_number_string}_guitar_string_recorder.json"
 
     tempo_changes, ticks_per_beat = get_tempo_changes(midiFilePath)
     notes_map, pitch_wheel_map, messages = midiToGuitarNotes(
         midiFilePath, useTracks=track_number, useChannel=channel_number, octave_down_checkbox=octave_down_checkbox, capo_number=capo_number)
+
+    if not notes_map:
+        raise ValueError(
+            f"no notes were extracted from '{midiFilePath}' using track(s) "
+            f"{track_number} and channel {channel_number}. Check that the "
+            f"selected track contains note_on events and the channel filter "
+            f"is correct (use -1 to accept all channels)."
+        )
+
     with open(notes_map_file, "w") as f:
         json.dump(notes_map, f, indent=4)
     with open(messages_file, "w") as f:
@@ -351,9 +374,17 @@ def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number
 
 if __name__ == "__main__":
     avatar = 'asuka'
+    # Sunburst.mid 的音符位于第 1 轨（第 0 轨只有 tempo 等元数据）
+    track_number = [1]
+    channel_number = -1
     # 设定midi文件路径
-    midiFilePath = "asset/midi/Sunburst.mid"
+    midiFilePath = str(midi_path("Sunburst"))
     # 设定blender里的FPS
     FPS = 30
     # 设定各弦音高
     guitar_string_notes = ["d", "b", "G", "D", "A", "D1"]
+    octave_down_checkbox = False
+    capo_number = 0
+
+    main(avatar, midiFilePath, track_number, channel_number, FPS,
+         guitar_string_notes, octave_down_checkbox, capo_number)

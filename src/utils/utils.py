@@ -3,7 +3,28 @@ from ..guitar.Guitar import Guitar
 import numpy as np
 from numpy import linalg
 import itertools
-from mathutils import Vector, Quaternion
+
+# mathutils ships with Blender and is hard to install in a plain Python
+# environment. Only getStringTouchPosition needs it, and it has a numpy
+# fallback, so importing it must not be required for the rest of the package.
+try:
+    from mathutils import Vector, Quaternion
+except ImportError:
+    Vector = None
+    Quaternion = None
+
+
+def _rotate_vector_by_quaternion(quat, vector):
+    """Rotate a 3D vector by an (x, y, z, w) quaternion using mathutils when
+    available, otherwise an equivalent numpy implementation."""
+    if Quaternion is not None and Vector is not None:
+        return Quaternion(quat) @ Vector(vector)
+    quat = np.asarray(quat, dtype=float)
+    vector = np.asarray(vector, dtype=float)
+    u = quat[:3]
+    w = quat[3]
+    t = 2.0 * np.cross(u, vector)
+    return vector + w * t + np.cross(u, t)
 
 
 def convertNotesToChord(notes: List[int], guitar: Guitar) -> Any:
@@ -120,6 +141,10 @@ def verifyValidCombination(combination: List[Dict[str, int]]) -> bool:
     # 去掉combination里不包含手指的元素
     combination = list(filter(lambda x: "finger" in x, combination))
 
+    # 空弦音（fret=0）不需要按弦，不应分配手指
+    if any(note["fret"] == 0 for note in combination):
+        return False
+
     if len(combination) < 2:
         return True
 
@@ -140,24 +165,31 @@ def verifyValidCombination(combination: List[Dict[str, int]]) -> bool:
     # 将List转化成对象
     fingerFretDict = {}
     for note in combination:
-        if note["finger"] in fingerFretDict:
+        finger = note["finger"]
+        if finger in fingerFretDict:
             # 如果同一个手指按了不同的品，返回false
-            if fingerFretDict[note["finger"]]["fret"] != note["fret"]:
+            if fingerFretDict[finger]["fret"] != note["fret"]:
                 return False
             else:
-                fingerFretDict[note["finger"]] = {
+                fingerFretDict[finger] = {
                     "fret": note["fret"],
                     "string": note["index"]
                 }
+        else:
+            # 首次遇到该手指，记录其品位与弦
+            fingerFretDict[finger] = {
+                "fret": note["fret"],
+                "string": note["index"]
+            }
 
     # 如果中指和无名指都在按弦而且两者相差大于1，返回false
-    if "2" in fingerFretDict and "3" in fingerFretDict and fingerFretDict["3"]["fret"]-1 > fingerFretDict["2"]["fret"]:
+    if 2 in fingerFretDict and 3 in fingerFretDict and fingerFretDict[3]["fret"]-1 > fingerFretDict[2]["fret"]:
         return False
     # 如果食指和中指都在按弦而且两者相差大于1，返回false
-    if "1" in fingerFretDict and "2" in fingerFretDict and fingerFretDict["2"]["fret"]-1 > fingerFretDict["1"]["fret"]:
+    if 1 in fingerFretDict and 2 in fingerFretDict and fingerFretDict[2]["fret"]-1 > fingerFretDict[1]["fret"]:
         return False
     # 如果食指和无名指都在按弦而且两者相差大于1，返回false
-    if "3" in fingerFretDict and "4" in fingerFretDict and fingerFretDict["4"]["fret"]-1 > fingerFretDict["3"]["fret"] and abs(fingerFretDict["4"]["string"]-fingerFretDict["3"]["string"]) > 1:
+    if 3 in fingerFretDict and 4 in fingerFretDict and fingerFretDict[4]["fret"]-1 > fingerFretDict[3]["fret"] and abs(fingerFretDict[4]["string"]-fingerFretDict[3]["string"]) > 1:
         return False
 
     # if no above situation, return true. 以上情况都没有发生，返回true.
@@ -305,7 +337,7 @@ def getStringTouchPosition(H: np.ndarray, F: np.ndarray, N_quat: np.ndarray, P0:
     """
     # 将旋转参数转换为方向向量
     # 基准向量为(0,0,1),也就是blender里的z轴方向
-    base_vector = Vector((0, 0, 1))
+    base_vector = Vector((0, 0, 1)) if Vector is not None else np.array([0.0, 0.0, 1.0])
 
     # 计算插值权重
     if max_string_index == 0:
@@ -322,7 +354,7 @@ def getStringTouchPosition(H: np.ndarray, F: np.ndarray, N_quat: np.ndarray, P0:
     D_dir = D_dir / np.linalg.norm(D_dir)
 
     if len(N_quat) == 4:
-        N_dir = Quaternion(N_quat) @ base_vector
+        N_dir = _rotate_vector_by_quaternion(N_quat, base_vector)
         # 确保方向向量单位化
         N_dir = N_dir / np.linalg.norm(N_dir)
     elif len(N_quat) == 3:

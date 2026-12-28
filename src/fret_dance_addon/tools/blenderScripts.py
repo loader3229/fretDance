@@ -1,6 +1,6 @@
 # 一些在blender里跑的工具脚本
 import bpy  # type: ignore
-from typing import Literal, List
+from typing import Literal
 
 
 def clone_deform_bones():

@@ -1,6 +1,6 @@
 from .hand.LeftHand import LeftHand
 from .hand.RightHand import RightHand
-from src.midi.midiToNote import calculate_frame
+from .midi.midiToNote import calculate_frame
 from typing import List
 import json
 

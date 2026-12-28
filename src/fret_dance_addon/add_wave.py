@@ -13,7 +13,6 @@ def add_wave_constraints():
         return
 
     armature = obj
-    bones = armature.data.bones
     pose_bones = armature.pose.bones
 
     # 确保在pose mode
@@ -55,7 +54,6 @@ def add_wave_constraints():
         strength = damped_track_constraint.influence
 
         point_num = get_point_number(vertex_group)
-        original_strength = strength
 
         # 新增变量来跟踪变化方向
         strength_direction = 1  # 1表示增加，-1表示减少

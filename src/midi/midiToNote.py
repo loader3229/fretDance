@@ -2,6 +2,8 @@ from mido import MidiFile
 from typing import List, Any
 import random
 
+from ..utils.paths import OUTPUT_DIR, midi_path
+
 MIDI_INSTRUMENTS = [
     "Acoustic Grand Piano", "Bright Acoustic Piano", "Electric Grand Piano", "Honky-tonk Piano", "Electric Piano 1", "Electric Piano 2", "Harpsichord", "Clavi",
     "Celesta", "Glockenspiel", "Music Box", "Vibraphone", "Marimba", "Xylophone", "Tubular Bells", "Dulcimer",
@@ -62,7 +64,7 @@ def get_tempo_changes(midiFilePath: str):
 
 
 def export_midi_info(midi_name: str) -> str:
-    midiFilePath = 'asset/midi/' + midi_name + '.mid'
+    midiFilePath = midi_path(midi_name)
     result = ''
     midFile = MidiFile(midiFilePath)
 
@@ -72,7 +74,8 @@ def export_midi_info(midi_name: str) -> str:
     # 存储每个(track, channel)组合最新的乐器
     channel_instruments = {}
 
-    with open('output/current_midi_info.txt', 'w', encoding='utf-8') as f:
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    with open(OUTPUT_DIR / 'current_midi_info.txt', 'w', encoding='utf-8') as f:
         for message in midFile.tracks[0]:
             f.write(str(message) + '\n')
 
@@ -118,12 +121,24 @@ def midiToGuitarNotes(midiFilePath: str, useTracks: List[int], useChannel: int =
     :param useChannel: channel number to use. 使用的通道编号，如果使用-1表示不限制
     :return: notes and beat in the midi file. 返回midi文件中指定轨道的音符和时间信息
     """
+    midFile = MidiFile(midiFilePath)
+    if not useTracks:
+        raise ValueError("at least one track number must be provided")
+
     midTracks = []
-    try:
-        for track in useTracks:
-            midTracks.append(MidiFile(midiFilePath).tracks[track])
-    except:
-        midTracks.append(MidiFile(midiFilePath).tracks[0])
+    invalid_tracks = []
+    for track in useTracks:
+        if 0 <= track < len(midFile.tracks):
+            midTracks.append(midFile.tracks[track])
+        else:
+            invalid_tracks.append(track)
+
+    if invalid_tracks:
+        raise ValueError(
+            f"invalid track number(s) {invalid_tracks}: '{midiFilePath}' has "
+            f"{len(midFile.tracks)} tracks (valid range 0.."
+            f"{len(midFile.tracks) - 1})"
+        )
 
     notes_map = []
     pitch_wheel_map = []

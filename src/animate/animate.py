@@ -1,8 +1,10 @@
 import json
+import warnings
 import numpy as np
 from numpy import array, linalg, cross
 from ..hand.LeftFinger import PRESSSTATE
 from ..hand.RightHand import caculateRightHandFingers, calculateRightPick
+from ..utils.avatar_adapter import load_avatar_data, supports_barre
 from ..utils.utils import lerp_by_fret, slerp
 from typing import Any
 
@@ -13,9 +15,7 @@ def leftHand2Animation(avatar: str, recorder: str, animation_json_path: str, FPS
     :params animation_json_path: the path of the file store information for animation
     :params BPM: the BPM of the music
     :params FPS: the FPS of the animation"""
-    json_file = f'asset\\controller_infos\\{avatar}.json'
-    with open(json_file, "r") as f:
-        avatar_data = json.load(f)
+    avatar_data = load_avatar_data(avatar)
     finger_position_p0 = array(avatar_data['LEFT_FINGER_POSITIONS']["P0"])
     finger_position_p1 = array(avatar_data['LEFT_FINGER_POSITIONS']["P1"])
     finger_position_p2 = array(avatar_data['LEFT_FINGER_POSITIONS']["P2"])
@@ -330,7 +330,16 @@ def addPitchwheel(left_hand_recorder_file: str, pitch_wheel_map: list):
 def animatedLeftHand(avatar_data: object, item: Any, normal: np.ndarray, max_string_index: int, pitchwheel: int, rest_finger_distance, disable_barre: bool = False):
     leftHand = item["leftHand"]
     hand_fret = item["hand_position"]
-    use_barre = item.get("use_barre", False) and not disable_barre
+    requested_barre = item.get("use_barre", False) and not disable_barre
+    # Fall back to normal interpolation when the avatar lacks full barre data.
+    use_barre = requested_barre and supports_barre(avatar_data)
+    if requested_barre and not use_barre:
+        warnings.warn(
+            "avatar controller data does not provide the full barre poses "
+            "(BARRE_LEFT_HAND_POSITIONS/I_L); falling back to normal finger "
+            "interpolation for this barre chord",
+            stacklevel=2,
+        )
 
     fingerInfos = {}
     barre_finger_string_index = 0
@@ -513,11 +522,9 @@ def rightHand2Animation(avatar: str, recorder: str, animation: str, FPS: int, ma
     data_for_animation = []
     # 这里是计算按弦需要保持的时间
     elapsed_frame = int(FPS / 15)
-    json_file = f'asset/controller_infos/{avatar}.json'
-    with open(json_file, 'r') as f:
-        avatar_data = json.load(f)
-        if not avatar_data:
-            raise Exception("avatar_data is empty")
+    avatar_data = load_avatar_data(avatar)
+    if not avatar_data:
+        raise Exception("avatar_data is empty")
 
     with open(recorder, "r") as f:
         handDicts = json.load(f)
