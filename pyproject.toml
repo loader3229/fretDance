@@ -1,13 +1,55 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "fretdance"
 version = "0.1.0"
-description = "Generate guitar/bass performance animation data from MIDI for Blender (FretDance)"
+description = "Generate virtual-character guitar performance animations from MIDI"
 readme = "readMe.md"
 requires-python = ">=3.10"
+# Core runtime dependencies: every one has prebuilt wheels on all platforms,
+# so a plain `pip install .` never needs a compiler.
 dependencies = [
-    "gradio>=4.29.0",
-    "mathutils>=3.3.0",
     "mido>=1.3.3",
-    "numpy>=2.2.6",
+    "numpy>=2.0",
     "tqdm>=4.67.1",
 ]
+
+[project.optional-dependencies]
+# Gradio web UI.
+ui = ["gradio>=4.29"]
+# Blender's mathutils. The core ships a numpy fallback, so it is optional.
+blender = ["mathutils>=3.3.0"]
+# Development and CI tooling.
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.4",
+]
+
+# Only the `src` package (and subpackages) is installed; root-level scripts
+# such as main.py / FretDaner.py run against the installed `src` package.
+[tool.setuptools.packages.find]
+include = ["src*"]
+
+[tool.ruff]
+# A relaxed line length keeps the many existing long lines from blocking CI;
+# tighten this together with later cleanup passes.
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+# Classic, high-signal rules: pycodestyle errors, pyflakes, warnings, imports.
+select = ["E", "F", "W", "I"]
+# Existing issues deferred to later cleanup steps (correctness/formatting).
+ignore = [
+    "E501",  # long lines
+    "E711", "E712", "E713",  # comparison style (None/True/False, not in)
+    "E722",  # bare except
+    "W605",  # invalid escape sequence in add-on scripts
+    "W291", "W292", "W293",  # trailing/blank-line whitespace
+    "F541", "F632",  # f-string without placeholders, isinstance literal
+    "I001",  # import sorting
+]
+
+
