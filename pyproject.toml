@@ -28,7 +28,7 @@ dev = [
 ]
 
 # Only the `src` package (and subpackages) is installed; root-level scripts
-# such as main.py / FretDaner.py run against the installed `src` package.
+# such as main.py / FretDancer.py run against the installed `src` package.
 [tool.setuptools.packages.find]
 include = ["src*"]
 

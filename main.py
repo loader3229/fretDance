@@ -1,7 +1,7 @@
 import gradio as gr
 import os
 
-from FretDaner import main
+from FretDancer import main
 from src.midi.midiToNote import export_midi_info
 
 # 设定各弦音高的选项

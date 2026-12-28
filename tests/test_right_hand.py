@@ -1,0 +1,63 @@
+import unittest
+
+from src.hand.RightHand import (
+    RightHand,
+    generatePossibleRightHands,
+)
+
+ALL_FINGERS = ["p", "i", "m", "a"]
+ALL_STRINGS = [0, 1, 2, 3, 4, 5]
+
+
+class TestGeneratePossibleRightHands(unittest.TestCase):
+    def test_more_than_four_strings_uses_fixed_shape(self):
+        combinations = generatePossibleRightHands(
+            [0, 1, 2, 3, 4], ALL_FINGERS, ALL_STRINGS)
+        self.assertEqual(len(combinations), 1)
+        self.assertEqual(combinations[0]["usedFingers"], [])
+        self.assertEqual(combinations[0]["rightFingerPositions"], [5, 4, 3, 2])
+
+    def test_single_string_returns_candidates(self):
+        combinations = generatePossibleRightHands(
+            [0], ALL_FINGERS, ALL_STRINGS)
+        self.assertGreater(len(combinations), 0)
+        for combo in combinations:
+            self.assertIn("usedFingers", combo)
+            self.assertIn("rightFingerPositions", combo)
+            # Four fingers always map to four string positions.
+            self.assertEqual(len(combo["rightFingerPositions"]), 4)
+
+    def test_two_strings_returns_candidates(self):
+        combinations = generatePossibleRightHands(
+            [0, 1], ALL_FINGERS, ALL_STRINGS)
+        self.assertGreater(len(combinations), 0)
+
+
+class TestRightHand(unittest.TestCase):
+    def test_construction_stores_fields(self):
+        hand = RightHand(["i"], [5, 4, 3, 2], ["p"])
+        self.assertEqual(hand.usedFingers, ["i"])
+        self.assertEqual(hand.rightFingerPositions, [5, 4, 3, 2])
+        self.assertEqual(hand.preUsedFingers, ["p"])
+        self.assertFalse(hand.isArpeggio)
+
+    def test_diff_of_identical_rest_hands_is_zero(self):
+        # A rest shape uses no fingers, so there is no repeated-finger penalty.
+        hand1 = RightHand([], [5, 4, 3, 2], [])
+        hand2 = RightHand([], [5, 4, 3, 2], [])
+        self.assertEqual(hand1.calculateDiff(hand2), 0)
+
+    def test_repeating_a_finger_incurs_penalty(self):
+        # Repeating the same active finger between two steps is penalized.
+        hand1 = RightHand(["i"], [5, 4, 3, 2], [])
+        hand2 = RightHand(["i"], [5, 4, 3, 2], [])
+        self.assertEqual(hand1.calculateDiff(hand2), 20)
+
+    def test_diff_is_non_negative(self):
+        hand1 = RightHand(["i"], [5, 4, 3, 2], [])
+        hand2 = RightHand(["m"], [4, 3, 2, 1], [])
+        self.assertGreaterEqual(hand1.calculateDiff(hand2), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

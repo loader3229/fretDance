@@ -2,7 +2,7 @@ import json
 import numpy as np
 from numpy import array, linalg, cross
 from ..hand.LeftFinger import PRESSSTATE
-from ..hand.RightHand import caculateRightHandFingers, calculateRightPick
+from ..hand.RightHand import calculateRightHandFingers, calculateRightPick
 from ..utils.utils import lerp_by_fret, slerp
 from typing import Any
 
@@ -544,10 +544,10 @@ def rightHand2Animation(avatar: str, recorder: str, animation: str, FPS: int, ma
                 if next_frame > played_frame + 2*elapsed_frame:  # 这个2 * elapsed_frame 相当于留给手掌移动到下一个位置的时间
                     played_finished_frame = next_frame - 2 * elapsed_frame
 
-            ready = caculateRightHandFingers(avatar_data,
+            ready = calculateRightHandFingers(avatar_data,
                                              rightFingerPositions, usedFingers, max_string_index, isAfterPlayed=False)
 
-            played = caculateRightHandFingers(avatar_data,
+            played = calculateRightHandFingers(avatar_data,
                                               rightFingerPositions, usedFingers, max_string_index, isAfterPlayed=True)
 
             # 右手拨弦分为四个阶段，准备拨弦，拨弦，拨弦后维持动作，返回准备状态。

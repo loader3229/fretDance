@@ -404,13 +404,13 @@ class LeftHand():
         if not self.verifyValid(all_fingers):
             return None, None, None
 
-        diff = self.caculateDiff(
+        diff = self.calculateDiff(
             all_fingers, newHandPosition, guitar)
 
         use_barre = need_barre or keep_barre
         return all_fingers, diff, use_barre
 
-    def caculateDiff(self, all_fingers: list[LeftFinger], newHandPosition, guitar: Guitar) -> float:
+    def calculateDiff(self, all_fingers: list[LeftFinger], newHandPosition, guitar: Guitar) -> float:
         entropy = 0
         hand_position_diff = abs(self.handPosition - newHandPosition)
         # 如果要换把，首先要抬指

@@ -31,7 +31,7 @@ class RightHand():
 
         return self.validateRightHandByFingerPositions(usedFingers, rightFingerPositions, False)
 
-    def caculateDiff(self, otherRightHand: "RightHand") -> float:
+    def calculateDiff(self, otherRightHand: "RightHand") -> float:
         # 重复使用同一根手指的惩罚机制
         repeat_punish = 10
         diff = 0
@@ -808,7 +808,7 @@ def legacy_2024_finger_position_method(avatar_data: Any, rightFingerPositions: L
     return result
 
 
-def caculateRightHandFingers(avatar_data: dict, rightFingerPositions: List[int], usedRightFingers: List[str], max_string_index: int = 5, isAfterPlayed: bool = False) -> Dict:
+def calculateRightHandFingers(avatar_data: dict, rightFingerPositions: List[int], usedRightFingers: List[str], max_string_index: int = 5, isAfterPlayed: bool = False) -> Dict:
 
     finger_indexs = {
         "p": 0,

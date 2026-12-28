@@ -1,0 +1,167 @@
+"""Avatar controller-data compatibility layer.
+
+The repository ships controller-info JSON files in several older layouts while
+the animation code expects the newer, normalized key names (e.g.
+``Normal_P0_H_R``, ``tp0``, ``pend``). This module loads any supported layout
+and fills in the normalized keys, falling back to sensible equivalents when a
+piece of data is missing, instead of letting the pipeline raise ``KeyError``.
+
+It also exposes :func:`supports_barre`, used to decide whether the dedicated
+barre interpolation is available for an avatar.
+"""
+import json
+import warnings
+from typing import Any, Dict
+
+from .paths import controller_info_path
+
+# Finger/hand groups whose "0 / 3 / end" poses are normalized below.
+_POSE_GROUPS = ("p", "i", "m", "a", "ch", "h")
+
+# Cache of normalized data, keyed by avatar name (the same file is otherwise
+# re-read for every note during pick generation).
+_CACHE: Dict[str, Dict[str, Any]] = {}
+
+
+def _first_present(source: Dict[str, Any], *keys: str) -> Any:
+    """Return the first value whose key exists in ``source`` (may be falsy)."""
+    for key in keys:
+        if key in source:
+            return source[key]
+    return None
+
+
+def _normalize_right_hand_positions(data: Dict[str, Any]) -> None:
+    rhp = data.setdefault("RIGHT_HAND_POSITIONS", {})
+
+    # Hand (palm) positions and IK pivots.
+    hand_map = {
+        "Normal_P0_H_R": ("h0",),
+        "Normal_P3_H_R": ("h3",),
+        "Normal_Pend_H_R": ("h_end",),
+        "Normal_P0_HP_R": ("P0_HP_R",),
+        "Normal_P3_HP_R": ("P3_HP_R",),
+        "Normal_Pend_HP_R": ("P3_HP_R", "P0_HP_R"),
+        "tp0": ("P0_TP_R",),
+        "tp3": ("P3_TP_R",),
+        "tpend": ("P3_TP_R", "P0_TP_R"),
+    }
+    for target, candidates in hand_map.items():
+        if target not in rhp:
+            value = _first_present(rhp, *candidates)
+            if value is not None:
+                rhp[target] = value
+            else:
+                warnings.warn(
+                    f"controller data is missing {target} and no fallback "
+                    f"source {candidates} was found",
+                    stacklevel=3,
+                )
+
+    # Per-finger poses: old layout uses "<g>_end" for the end pose.
+    for group in _POSE_GROUPS:
+        mapping = {
+            f"{group}0": (f"{group}0",),
+            f"{group}3": (f"{group}3",),
+            f"{group}end": (f"{group}_end",),
+        }
+        for target, candidates in mapping.items():
+            if target not in rhp:
+                value = _first_present(rhp, *candidates)
+                if value is not None:
+                    rhp[target] = value
+
+
+def _line_vector(lines: Dict[str, Any], key: str) -> Any:
+    node = lines.get(key)
+    if isinstance(node, dict) and "vector" in node:
+        return node["vector"]
+    return None
+
+
+def _normalize_right_hand_lines(data: Dict[str, Any]) -> None:
+    lines = data.setdefault("RIGHT_HAND_LINES", {})
+
+    # Fallback direction sources available in the oldest layouts.
+    move_vector = _line_vector(lines, "string_move_direction")
+    surface_vector = _line_vector(lines, "guitar_surface")
+
+    # target line key -> candidate source keys, plus a generic fallback vector.
+    line_map = {
+        "right_hand_normal_p0": (["right_hand_normal_p0", "H_line"], surface_vector),
+        "right_hand_normal_p3": (["right_hand_normal_p3", "H_line"], surface_vector),
+        "right_finger_direct_p0": (["right_finger_direct_p0", "I_line"], move_vector),
+        "right_finger_direct_p3": (["right_finger_direct_p3", "R_line"], move_vector),
+        "right_thumb_direct_p0": (["right_thumb_direct_p0", "T_line"], move_vector),
+        "right_thumb_direct_p3": (["right_thumb_direct_p3", "T_line"], move_vector),
+        "T_line": (["T_line"], move_vector),
+    }
+    for target, (candidates, fallback) in line_map.items():
+        if target in lines:
+            continue
+        # Resolve candidate nodes through their "vector" field, then fall back.
+        vector = None
+        for candidate in candidates:
+            vector = _line_vector(lines, candidate)
+            if vector is not None:
+                break
+        if vector is None:
+            vector = fallback
+        if vector is not None:
+            lines[target] = {"vector": vector}
+        else:
+            warnings.warn(
+                f"controller data is unable to build direction line {target}",
+                stacklevel=3,
+            )
+
+
+def _normalize_rotations(data: Dict[str, Any]) -> None:
+    rotations = data.setdefault("ROTATIONS", {})
+    right_rotation = rotations.setdefault("H_rotation_R", {})
+    normal = right_rotation.setdefault("Normal", {})
+
+    # The animation code reads P0 / P3 / Pend; older files may only have P0.
+    if "P0" not in normal:
+        warnings.warn("right-hand rotation has no P0 pose", stacklevel=3)
+    normal.setdefault("P3", normal.get("P0"))
+    normal.setdefault("Pend", normal.get("P3", normal.get("P0")))
+
+
+def supports_barre(data: Dict[str, Any]) -> bool:
+    """Return True when the dedicated barre interpolation is usable.
+
+    ``twiceLerpBarreFingers`` requires an ``I_L`` pose inside every barre
+    position node. Avatars without the full barre data fall back to normal
+    finger interpolation.
+    """
+    barre = data.get("BARRE_LEFT_HAND_POSITIONS")
+    if not isinstance(barre, dict) or not barre:
+        return False
+    for node in barre.values():
+        if not isinstance(node, dict) or "I_L" not in node:
+            return False
+    return True
+
+
+def load_avatar_data(avatar: str) -> Dict[str, Any]:
+    """Load and normalize the controller-info data for ``avatar``."""
+    if avatar in _CACHE:
+        return _CACHE[avatar]
+
+    path = controller_info_path(avatar)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"controller info for avatar '{avatar}' not found: {path}. "
+            f"Available files are in {path.parent}"
+        )
+
+    with path.open("r", encoding="utf-8") as fh:
+        data = json.load(fh)
+
+    _normalize_right_hand_positions(data)
+    _normalize_right_hand_lines(data)
+    _normalize_rotations(data)
+
+    _CACHE[avatar] = data
+    return data

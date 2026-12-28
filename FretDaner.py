@@ -151,7 +151,7 @@ def generateRightHandRecoder(item, rightHandRecordPool, current_recoreder_num, p
         rightHand = RightHand(
             usedFingers, rightFingerPositions, lastHand.usedFingers, usedFingers == [])
 
-        entropy = lastHand.caculateDiff(rightHand)
+        entropy = lastHand.calculateDiff(rightHand)
         new_entropy = handRecorder.currentEntropy + entropy
         insert_index = rightHandRecordPool.check_insert_index(
             new_entropy)
