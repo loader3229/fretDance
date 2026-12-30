@@ -226,6 +226,7 @@ class LeftHand():
 
         barre_fingers = []
         barre_finger_dict = {}
+        barre_finger_strings = {}
         barre_string_index = -1
         need_barre = False
         keep_barre = False
@@ -263,11 +264,15 @@ class LeftHand():
                     if finger_touch_string_counter[finger_index] == 2:
                         old_fret, old_string_index = pressed_finger_dict[finger_index]
                         del pressed_finger_dict[finger_index]
+                        touched_strings = {old_string_index, string_index}
                     else:
                         old_fret, old_string_index = barre_finger_dict[finger_index]
+                        touched_strings = barre_finger_strings[finger_index]
+                        touched_strings.add(string_index)
 
                     string_index = max(string_index, old_string_index)
                     barre_finger_dict[finger_index] = (fret, string_index)
+                    barre_finger_strings[finger_index] = touched_strings
                 else:
                     pressed_finger_dict[finger_index] = (fret, string_index)
                 used_finger_index_set.add(finger_index)
@@ -303,7 +308,8 @@ class LeftHand():
                 press_state = "Pressed"
 
             barre_finger = LeftFinger(
-                barre_finger_index, guitar.guitarStrings[barre_string_index], barre_fret, press_state)
+                barre_finger_index, guitar.guitarStrings[barre_string_index], barre_fret, press_state,
+                sorted(barre_finger_strings.get(barre_finger_index, {barre_string_index})))
 
             barre_fingers.append(barre_finger)
 
@@ -372,7 +378,7 @@ class LeftHand():
 
             old_string = guitar.guitarStrings[old_string_index]
             keep_finger = LeftFinger(
-                old_finger_index, old_string, old_fret, press_state)
+                old_finger_index, old_string, old_fret, press_state, same_finger.stringIndices)
             keep_fingers.append(keep_finger)
             used_string_index_set.add(old_string_index)
 

@@ -6,7 +6,7 @@ MIDI → 吉他/贝斯演奏动画数据生成器（Python 3.10+，uv 管理）�
 
 | 文件 | 作用 |
 | --- | --- |
-| `FretDaner.py` | 核心管线库（注意：**没有 c**，与 `fretDancer.ipynb` 拼写不一致是历史产物） |
+| `FretDancer.py` | 核心管线库（CLI 与 Gradio 共用） |
 | `FretDanceOpenSource.py` | CLI 入口（argparse，子命令 `list` / `info` / `generate`） |
 | `main.py` | Gradio Web UI 入口 |
 | `fretDancer.ipynb` | 最初的 notebook 版本 |
@@ -39,7 +39,7 @@ python -m unittest tests.testUtils               # 运行测试
 2. **弦音高表示**：如 `"e, b, G, D, A, E1"`，从高音弦到低音弦；大小写与数字后缀表示八度，解析见 `FretDanceOpenSource.py` 的 `parse_string_notes`。
 3. **依赖以 pyproject.toml 为准**（uv.lock 同步）；`requirements.txt` 是旧版 pinned 清单，仅老用户使用，新增依赖不加进去。
 4. 代码注释、日志、CLI 输出均为中文（部分双语），保持风格一致。
-5. 输出文件名格式固定为 `{midi名}_{轨道号}_{用途}.json`（动画文件带 `{角色}_` 前缀），路径拼接逻辑在 `FretDaner.py` 的 `main()` 与 `FretDanceOpenSource.py` 的 `cmd_generate()`，改动需两处同步。
+5. 输出文件名格式固定为 `{midi名}_{轨道号}_{用途}.json`（动画文件带 `{角色}_` 前缀），路径拼接逻辑在 `FretDancer.py` 的 `main()` 与 `FretDanceOpenSource.py` 的 `cmd_generate()`，改动需两处同步。
 
 ## 深入文档
 

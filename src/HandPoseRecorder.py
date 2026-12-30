@@ -50,6 +50,7 @@ class HandPoseRecorder():
                 fingerIndex = finger._fingerIndex
                 fingerInfo = {
                     "stringIndex": finger.stringIndex,
+                    "stringIndices": finger.stringIndices,
                     "fret": finger.fret,
                     "press": finger.press
                 }

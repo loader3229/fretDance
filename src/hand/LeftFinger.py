@@ -22,6 +22,11 @@ FINGERS: dict = {
 }
 
 
+def get_string_indices(finger_info: dict) -> list:
+    """获取手指实际接触的所有弦索引；旧版记录没有 stringIndices 时退回 stringIndex"""
+    return finger_info.get("stringIndices") or [finger_info["stringIndex"]]
+
+
 class LeftFinger:
     """
     params:
@@ -31,13 +36,16 @@ class LeftFinger:
     press: Press state. 按弦状态
     """
 
-    def __init__(self, fingerIndex: int, guitarString: GuitarString, fret: int = 1, press: str = "Open"):
+    def __init__(self, fingerIndex: int, guitarString: GuitarString, fret: int = 1, press: str = "Open", stringIndices: list | None = None):
 
         self._fingerIndex = fingerIndex
         # fingerName等于FINGERS中值为fingerIndex的key值
         self._fingerName = list(FINGERS.keys())[list(
             FINGERS.values()).index(fingerIndex)]
         self.stringIndex = guitarString._stringIndex
+        # 手指实际接触的所有弦索引（横按等一指多弦时包含多根弦）
+        self.stringIndices = list(stringIndices) if stringIndices is not None else [
+            self.stringIndex]
         self.fret = fret
         self.press = PRESSSTATE[press]
 

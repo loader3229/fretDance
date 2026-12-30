@@ -21,7 +21,7 @@ from src.animate.animate import leftHand2Animation, rightHand2Animation, Electro
 from src.guitar.Guitar import Guitar
 from src.guitar.GuitarString import createGuitarStrings
 from src.guitar.MusicNote import MusicNote
-from src.hand.LeftFinger import LeftFinger
+from src.hand.LeftFinger import LeftFinger, get_string_indices
 from src.hand.LeftHand import LeftHand
 from src.hand.RightHand import RightHand, generatePossibleRightHands
 from src.midi.midiToNote import calculate_frame, get_tempo_changes, midiToGuitarNotes, processedNotes
@@ -138,10 +138,10 @@ def generateRightHandRecorder(item, rightHandRecordPool, current_recorder_num, p
 
     for finger in leftHand:
         if finger["fingerIndex"] == -1 or 5 > finger["fingerInfo"]["press"] > 0:
-            string_index = finger["fingerInfo"]['stringIndex']
-            touchedStrings.append(string_index)
-            if string_index > 2:
-                lower_strings.append(string_index)
+            for string_index in get_string_indices(finger["fingerInfo"]):
+                touchedStrings.append(string_index)
+                if string_index > 2:
+                    lower_strings.append(string_index)
 
     if touchedStrings == []:
         return
@@ -229,10 +229,9 @@ def leftHand2ElectronicRightHand(left_hand_recorder_file, right_hand_recorder_fi
                 strings = []
                 for finger in leftHand:
                     if finger["fingerIndex"] == -1 or 0 < finger["fingerInfo"]["press"] < 5:
-                        strings.append(finger["fingerInfo"]['stringIndex'])
+                        strings.extend(get_string_indices(finger["fingerInfo"]))
 
-                if len(strings) > len(set(strings)):
-                    strings = list(set(strings))
+                strings = sorted(set(strings))
 
                 result.append({
                     'frame': frame,

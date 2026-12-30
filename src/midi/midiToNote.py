@@ -2,6 +2,8 @@ from mido import MidiFile
 from typing import List, Any
 import random
 
+from src.utils.paths import OUTPUT_DIR, midi_path
+
 MIDI_INSTRUMENTS = [
     "Acoustic Grand Piano", "Bright Acoustic Piano", "Electric Grand Piano", "Honky-tonk Piano", "Electric Piano 1", "Electric Piano 2", "Harpsichord", "Clavi",
     "Celesta", "Glockenspiel", "Music Box", "Vibraphone", "Marimba", "Xylophone", "Tubular Bells", "Dulcimer",
@@ -63,7 +65,7 @@ def get_tempo_changes(midiFilePath: str):
 
 
 def export_midi_info(midi_name: str) -> str:
-    midiFilePath = 'asset/midi/' + midi_name + '.mid'
+    midiFilePath = midi_path(midi_name)
     result = ''
     midFile = MidiFile(midiFilePath)
 
@@ -73,7 +75,8 @@ def export_midi_info(midi_name: str) -> str:
     # 存储每个(track, channel)组合最新的乐器
     channel_instruments = {}
 
-    with open('output/current_midi_info.txt', 'w', encoding='utf-8') as f:
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    with open(OUTPUT_DIR / 'current_midi_info.txt', 'w', encoding='utf-8') as f:
         for message in midFile.tracks[0]:
             f.write(str(message) + '\n')
 

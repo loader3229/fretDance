@@ -2,7 +2,10 @@
 # 以 fretDancer.ipynb 为蓝本制作的命令行工具
 import argparse
 import json
-import os
+from pathlib import Path
+
+import numpy as np
+from mido import MidiFile
 
 from src.HandPoseRecorder import HandPoseRecordPool, HandPoseRecorder, RightHandRecorder
 from src.guitar.Guitar import Guitar
@@ -14,20 +17,22 @@ from src.midi.midiToNote import calculate_frame, export_midi_info, get_tempo_cha
 from src.animate.animate import (ElectronicRightHand2Animation, addPitchwheel,
                                  animated_guitar_string, leftHand2Animation,
                                  rightHand2Animation)
-from FretDaner import (leftHand2ElectronicRightHand, update_recorder_pool,
-                       update_right_hand_recorder_pool)
+from src.utils.paths import (
+    CONTROLLER_INFO_DIR,
+    MIDI_DIR,
+    OUTPUT_ANIMATION_CONFIG_DIR,
+    OUTPUT_DIR,
+    OUTPUT_HAND_ANIMATION_DIR,
+    OUTPUT_HAND_RECORDER_DIR,
+    OUTPUT_MIDI_INFO_DIR,
+    OUTPUT_STRING_RECORDER_DIR,
+    controller_info_path,
+    ensure_output_dirs,
+)
+from FretDancer import (leftHand2ElectronicRightHand, update_recorder_pool,
+                        update_right_hand_recorder_pool)
 
 VERSION = "2609"
-
-CONTROLLER_DIR = os.path.join("asset", "controller_infos")
-MIDI_DIR = os.path.join("asset", "midi")
-OUTPUT_DIRS = [
-    os.path.join("output", "midi_info"),
-    os.path.join("output", "hand_recorder"),
-    os.path.join("output", "hand_animation"),
-    os.path.join("output", "string_recorder"),
-    os.path.join("output", "animation_config"),
-]
 
 # 各吉他类型的默认弦音高（从高音弦到低音弦排列），根据角色名后缀自动选择：
 # _E 后缀用电吉他，_B 后缀用贝斯，其它用古典吉他
@@ -39,7 +44,7 @@ GUITAR_TYPE_OPTIONS = {
 
 def is_legacy_avatar(avatar: str) -> bool:
     """判断角色数据是否为旧版本格式（缺少新版右手键名 Normal_P0_H_R / Normal_P3_H_R）"""
-    with open(os.path.join(CONTROLLER_DIR, avatar + ".json"), encoding="utf-8") as f:
+    with open(controller_info_path(avatar), encoding="utf-8") as f:
         data = json.load(f)
     positions = data.get("RIGHT_HAND_POSITIONS", {})
     return "Normal_P0_H_R" not in positions and "Normal_P3_H_R" not in positions
@@ -47,8 +52,11 @@ def is_legacy_avatar(avatar: str) -> bool:
 
 def list_avatars():
     """列出所有可用的角色配置"""
-    files = sorted(f[:-5] for f in os.listdir(CONTROLLER_DIR) if f.endswith(".json"))
-    print("可用角色（asset/controller_infos 目录下）：")
+    if not CONTROLLER_INFO_DIR.is_dir():
+        print(f"错误：找不到角色配置目录 {CONTROLLER_INFO_DIR}")
+        return []
+    files = sorted(p.stem for p in CONTROLLER_INFO_DIR.glob("*.json"))
+    print(f"可用角色（{CONTROLLER_INFO_DIR} 目录下）：")
     for name in files:
         if name.endswith("_E"):
             tag = "电吉他"
@@ -63,15 +71,15 @@ def list_avatars():
     return files
 
 
-def resolve_midi_path(midi_arg: str) -> str:
+def resolve_midi_path(midi_arg: str) -> Path:
     """解析 MIDI 路径，支持完整路径或 asset/midi 下的文件名（可省略 .mid 后缀）"""
     candidates = [
-        midi_arg,
-        os.path.join(MIDI_DIR, midi_arg),
-        os.path.join(MIDI_DIR, midi_arg + ".mid"),
+        Path(midi_arg),
+        MIDI_DIR / midi_arg,
+        MIDI_DIR / (midi_arg + ".mid"),
     ]
     for path in candidates:
-        if os.path.isfile(path):
+        if path.is_file():
             return path
     raise FileNotFoundError(
         f"找不到 MIDI 文件：{midi_arg}\n"
@@ -97,13 +105,25 @@ def parse_tracks(tracks_str: str) -> list:
         raise ValueError(f"无效的轨道编号：{tracks_str}（多个轨道请用逗号分隔，如 0,1）")
 
 
+def list_track_note_counts(midi_path: str) -> list:
+    """列出 MIDI 文件每个轨道的名称和音符数，返回 (轨道号, 名称, 音符数) 列表"""
+    mid_file = MidiFile(midi_path)
+    tracks = []
+    for index, track in enumerate(mid_file.tracks):
+        note_count = sum(
+            1 for msg in track if msg.type == "note_on" and msg.velocity > 0)
+        name = track.name.strip() if track.name else ""
+        tracks.append((index, name, note_count))
+    return tracks
+
+
 def cmd_info(args):
     """查看 MIDI 文件信息（对应 ipynb 第一步中的 export_midi_info）"""
     midi_path = resolve_midi_path(args.midi)
-    os.makedirs("output", exist_ok=True)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    midi_name = os.path.splitext(os.path.basename(midi_path))[0]
-    if os.path.dirname(os.path.abspath(midi_path)) == os.path.abspath(MIDI_DIR):
+    midi_name = midi_path.stem
+    if midi_path.resolve().parent == MIDI_DIR.resolve():
         print(export_midi_info(midi_name))
     else:
         print(f"MIDI 文件：{midi_path}")
@@ -120,8 +140,8 @@ def cmd_generate(args):
     """执行完整的动画生成流水线（对应 ipynb 的九个步骤）"""
     # ---------- 前置检查 ----------
     avatar = args.avatar
-    if not os.path.isfile(os.path.join(CONTROLLER_DIR, avatar + ".json")):
-        print(f"错误：找不到角色配置文件 asset/controller_infos/{avatar}.json\n")
+    if not controller_info_path(avatar).is_file():
+        print(f"错误：找不到角色配置文件 {controller_info_path(avatar)}\n")
         list_avatars()
         return
 
@@ -142,21 +162,23 @@ def cmd_generate(args):
     capo_number = args.capo
     disable_barre = args.disable_barre
     use_harm_note = args.use_harm_note
+    if args.seed is not None:
+        # 旧版右手定位方法使用全局 np.random，这里一并固定种子
+        np.random.seed(args.seed)
 
-    for d in OUTPUT_DIRS:
-        os.makedirs(d, exist_ok=True)
+    ensure_output_dirs()
 
     # ---------- 第一步：解析 MIDI ----------
-    filename = os.path.splitext(os.path.basename(midi_path))[0]
+    filename = midi_path.stem
     track_number_string = "_".join([str(i) for i in track_number])
-    notes_map_file = f"output/midi_info/{filename}_{track_number_string}_notes_map.json"
-    messages_file = f"output/midi_info/{filename}_{track_number_string}_messages.json"
-    left_hand_recorder_file = f"output/hand_recorder/{filename}_{track_number_string}_lefthand_recorder.json"
-    left_hand_animation_file = f"output/hand_animation/{avatar}_{filename}_{track_number_string}_lefthand_animation.json"
-    right_hand_recorder_file = f"output/hand_recorder/{filename}_{track_number_string}_righthand_recorder.json"
-    right_hand_animation_file = f"output/hand_animation/{avatar}_{filename}_{track_number_string}_righthand_animation.json"
-    guitar_string_recorder_file = f"output/string_recorder/{filename}_{track_number_string}_guitar_string_recorder.json"
-    animation_config_file = f"output/animation_config/{avatar}_{filename}_{track_number_string}_animation_config.json"
+    notes_map_file = OUTPUT_MIDI_INFO_DIR / f"{filename}_{track_number_string}_notes_map.json"
+    messages_file = OUTPUT_MIDI_INFO_DIR / f"{filename}_{track_number_string}_messages.json"
+    left_hand_recorder_file = OUTPUT_HAND_RECORDER_DIR / f"{filename}_{track_number_string}_lefthand_recorder.json"
+    left_hand_animation_file = OUTPUT_HAND_ANIMATION_DIR / f"{avatar}_{filename}_{track_number_string}_lefthand_animation.json"
+    right_hand_recorder_file = OUTPUT_HAND_RECORDER_DIR / f"{filename}_{track_number_string}_righthand_recorder.json"
+    right_hand_animation_file = OUTPUT_HAND_ANIMATION_DIR / f"{avatar}_{filename}_{track_number_string}_righthand_animation.json"
+    guitar_string_recorder_file = OUTPUT_STRING_RECORDER_DIR / f"{filename}_{track_number_string}_guitar_string_recorder.json"
+    animation_config_file = OUTPUT_ANIMATION_CONFIG_DIR / f"{avatar}_{filename}_{track_number_string}_animation_config.json"
 
     print("文件路径已初始化:")
     print(f"  音符映射文件: {notes_map_file}")
@@ -172,12 +194,21 @@ def cmd_generate(args):
         midi_path, useTracks=track_number, useChannel=channel_number,
         octave_down_checkbox=octave_down_checkbox, capo_number=capo_number)
 
+    if not notes_map:
+        print(f"错误：所选轨道 {track_number}（通道 {channel_number}）中没有解析到任何音符。\n")
+        print("所有轨道的名称和音符数如下：")
+        for index, name, note_count in list_track_note_counts(midi_path):
+            display_name = name if name else "(无名称)"
+            print(f"  轨道 {index}: {display_name} —— {note_count} 个音符")
+        print("\n请使用 -t/--tracks 指定包含音符的轨道，例如 -t 1。")
+        return
+
     with open(notes_map_file, "w") as f:
         json.dump(notes_map, f, indent=4)
     with open(messages_file, "w") as f:
         json.dump(messages, f, indent=4)
 
-    if os.path.dirname(os.path.abspath(midi_path)) == os.path.abspath(MIDI_DIR):
+    if midi_path.resolve().parent == MIDI_DIR.resolve():
         print(export_midi_info(filename))
 
     print("全曲的速度变化是:")
@@ -225,7 +256,8 @@ def cmd_generate(args):
 
     print("开始生成左手按弦数据")
     update_recorder_pool(total_steps, guitar, handPoseRecordPool, notes_map,
-                         current_recoreder_num, previous_recoreder_num)
+                         current_recoreder_num, previous_recoreder_num,
+                         seed=args.seed)
 
     bestHandPoseRecord = handPoseRecordPool.curHandPoseRecordPool[0]
     bestEntropy = bestHandPoseRecord.currentEntropy
@@ -249,7 +281,7 @@ def cmd_generate(args):
     print("正在生成左手动画数据...")
     leftHand2Animation(avatar, left_hand_recorder_file,
                        left_hand_animation_file, FPS, max_string_index,
-                       disable_barre=disable_barre)
+                       disable_barre=disable_barre, seed=args.seed)
     print("左手动画数据生成完成")
 
     # ---------- 第六、七步：生成右手演奏数据 ----------
@@ -297,9 +329,9 @@ def cmd_generate(args):
 
     # ---------- 第九步：输出结果与 Blender 插件动画配置 ----------
     animation_config = {
-        "guitar_string_recorder_file": guitar_string_recorder_file,
-        "left_hand_animation_file": left_hand_animation_file,
-        "right_hand_animation_file": right_hand_animation_file,
+        "guitar_string_recorder_file": str(guitar_string_recorder_file),
+        "left_hand_animation_file": str(left_hand_animation_file),
+        "right_hand_animation_file": str(right_hand_animation_file),
     }
     with open(animation_config_file, "w") as f:
         json.dump(animation_config, f, indent=4)
@@ -354,6 +386,8 @@ def main():
                                  help="禁用横按")
     parser_generate.add_argument("--use-harm-note", action="store_true",
                                  help="启用泛音")
+    parser_generate.add_argument("--seed", type=int, default=None,
+                                 help="随机种子，使音符精简和左手动画抖动结果可复现（默认: 不使用固定种子）")
 
     args = parser.parse_args()
 

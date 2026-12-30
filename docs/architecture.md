@@ -11,7 +11,7 @@ MIDI 文件 (asset/midi)
    │    get_tempo_changes() / calculate_frame() → tick→帧 换算
    ▼
 左手求解 (src/hand + src/guitar)
-   │  FretDaner.update_recorder_pool()
+   │  FretDancer.update_recorder_pool()
    │    convertNotesToChord → convertChordTofingerPositions 枚举按法
    │    LeftHand.generateNextHands 生成新手型并计算熵增量
    │    HandPoseRecordPool 只保留熵最小的前 100 条轨迹
