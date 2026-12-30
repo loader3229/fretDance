@@ -14,12 +14,15 @@ import itertools
 import json
 from pathlib import Path
 from typing import List
+
+import numpy as np
+from mido import MidiFile
 from tqdm import tqdm
 
 from src.HandPoseRecorder import HandPoseRecordPool, HandPoseRecorder, RightHandRecorder
 from src.animate.animate import leftHand2Animation, rightHand2Animation, ElectronicRightHand2Animation, addPitchwheel, animated_guitar_string
 from src.guitar.Guitar import Guitar
-from src.guitar.GuitarString import createGuitarStrings
+from src.guitar.GuitarString import createGuitarStrings, getKeynoteByValue
 from src.guitar.MusicNote import MusicNote
 from src.hand.LeftFinger import LeftFinger, get_string_indices
 from src.hand.LeftHand import LeftHand
@@ -27,6 +30,8 @@ from src.hand.RightHand import RightHand, generatePossibleRightHands
 from src.midi.midiToNote import calculate_frame, get_tempo_changes, midiToGuitarNotes, processedNotes
 from src.utils.avatar_adapter import load_avatar_data
 from src.utils.paths import (
+    MIDI_DIR,
+    OUTPUT_ANIMATION_CONFIG_DIR,
     OUTPUT_HAND_ANIMATION_DIR,
     OUTPUT_HAND_RECORDER_DIR,
     OUTPUT_MIDI_INFO_DIR,
@@ -35,6 +40,72 @@ from src.utils.paths import (
     midi_path,
 )
 from src.utils.utils import convertChordTofingerPositions, convertNotesToChord
+
+# 各吉他类型的默认弦音高（从高音弦到低音弦排列），根据角色名后缀自动选择：
+# _E 后缀用电吉他，_B 后缀用贝斯，其它用古典吉他
+GUITAR_TYPE_OPTIONS = {
+    "guitar": ["e", "b", "G", "D", "A", "E1"],
+    "bass": ["G1", "D1", "A1", "E2"],
+}
+
+
+def resolve_midi_path(midi_arg: str) -> Path:
+    """解析 MIDI 路径，支持完整路径或 asset/midi 下的文件名（可省略 .mid 后缀）"""
+    candidates = [
+        Path(midi_arg),
+        MIDI_DIR / midi_arg,
+        MIDI_DIR / (midi_arg + ".mid"),
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path
+    raise FileNotFoundError(
+        f"找不到 MIDI 文件：{midi_arg}\n"
+        f"尝试过的路径：{candidates}\n"
+        f"提示：可以把 MIDI 文件放到 {MIDI_DIR} 目录下，然后用文件名（不含后缀）来引用。"
+    )
+
+
+def parse_string_notes(notes_str: str) -> list:
+    """解析自定义弦音高字符串，如 "e, b, G, D, A, E1\""""
+    notes = [n.strip() for n in notes_str.replace("，", ",").split(",") if n.strip()]
+    for note in notes:
+        if getKeynoteByValue(note) is False:
+            raise ValueError(f"无效的弦音高：{note}")
+    if len(notes) < 2:
+        raise ValueError("弦音高至少需要两根弦")
+    return notes
+
+
+def parse_tracks(tracks_str: str) -> list:
+    """解析轨道编号字符串，如 "0,1\""""
+    try:
+        tracks = [int(t.strip()) for t in tracks_str.split(",") if t.strip()]
+    except ValueError:
+        raise ValueError(f"无效的轨道编号：{tracks_str}（多个轨道请用逗号分隔，如 0,1）")
+    if not tracks:
+        raise ValueError("轨道编号不能为空")
+    return tracks
+
+
+def parse_fps(value) -> int | float:
+    """解析 FPS：整数值返回 int，否则返回 float（如 23.976）"""
+    fps = float(value)
+    if fps.is_integer():
+        return int(fps)
+    return fps
+
+
+def list_track_note_counts(midi_path: str) -> list:
+    """列出 MIDI 文件每个轨道的名称和音符数，返回 (轨道号, 名称, 音符数) 列表"""
+    mid_file = MidiFile(midi_path)
+    tracks = []
+    for index, track in enumerate(mid_file.tracks):
+        note_count = sum(
+            1 for msg in track if msg.type == "note_on" and msg.velocity > 0)
+        name = track.name.strip() if track.name else ""
+        tracks.append((index, name, note_count))
+    return tracks
 
 
 def generateLeftHandRecorder(guitarNote, guitar: Guitar, handPoseRecordPool: HandPoseRecordPool, current_recorder_num: int, previous_recorder_num: int, seed=None):
@@ -134,14 +205,11 @@ def generateRightHandRecorder(item, rightHandRecordPool, current_recorder_num, p
     real_tick = item["real_tick"]
     leftHand = item["leftHand"]
     touchedStrings = []
-    lower_strings = []
 
     for finger in leftHand:
         if finger["fingerIndex"] == -1 or 5 > finger["fingerInfo"]["press"] > 0:
             for string_index in get_string_indices(finger["fingerInfo"]):
                 touchedStrings.append(string_index)
-                if string_index > 2:
-                    lower_strings.append(string_index)
 
     if touchedStrings == []:
         return
@@ -152,10 +220,9 @@ def generateRightHandRecorder(item, rightHandRecordPool, current_recorder_num, p
     # usedStrings进行从高到低的排序
     touchedStrings.sort(reverse=True)
 
-    # 这个重复p的写法是确保p指可能弹两根弦，但如果是四弦bass或者只有一个单音的情况下，就不允许用p指弹两根弦
-    allow_double_p = max_string_index > 3 and len(lower_strings) > 1
-    allFingers = ["p", "p", "i", "m",
-                  "a"] if allow_double_p else ["p", "i", "m", "a"]
+    # 右手模型固定为 p/i/m/a 四个位置，每个手指只能记录一根弦；
+    # 重复的 p 会产生 5 个位置并导致下游 i/m/a 索引错位、漏弦，因此不再生成双 p 指法。
+    allFingers = ["p", "i", "m", "a"]
     allstrings = list(range(max_string_index + 1))
 
     possibleCombinations = generatePossibleRightHands(
@@ -244,8 +311,13 @@ def leftHand2ElectronicRightHand(left_hand_recorder_file, right_hand_recorder_fi
         json.dump(result, f, indent=4)
 
 
-def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number: int, FPS: int, guitar_string_notes: List[str], octave_down_checkbox: bool, capo_number: int, seed: int | None = None) -> str:
+def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number: int, FPS: int | float, guitar_string_notes: List[str], octave_down_checkbox: bool, capo_number: int, seed: int | None = None, disable_barre: bool = False, use_harm_note: bool = False) -> str:
     ensure_output_dirs()
+    FPS = parse_fps(FPS)
+    if seed is not None:
+        seed = int(seed)
+        # 旧版右手定位方法使用全局 np.random，这里一并固定种子
+        np.random.seed(seed)
     # Fail fast on an unknown avatar and warm the normalized-data cache.
     load_avatar_data(avatar)
 
@@ -264,11 +336,14 @@ def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number
         midiFilePath, useTracks=track_number, useChannel=channel_number, octave_down_checkbox=octave_down_checkbox, capo_number=capo_number)
 
     if not notes_map:
+        track_lines = "\n".join(
+            f"  轨道 {index}: {name or '(无名称)'} —— {count} 个音符"
+            for index, name, count in list_track_note_counts(midiFilePath)
+        )
         raise ValueError(
-            f"no notes were extracted from '{midiFilePath}' using track(s) "
-            f"{track_number} and channel {channel_number}. Check that the "
-            f"selected track contains note_on events and the channel filter "
-            f"is correct (use -1 to accept all channels)."
+            f"所选轨道 {track_number}（通道 {channel_number}）中没有解析到任何音符。\n\n"
+            f"所有轨道的名称和音符数如下：\n{track_lines}\n\n"
+            "请使用 -t/--tracks 指定包含音符的轨道，例如 -t 1。"
         )
 
     with open(notes_map_file, "w") as f:
@@ -292,13 +367,13 @@ def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number
     guitar_string_list = createGuitarStrings(guitar_string_notes)
     max_string_index = len(guitar_string_list) - 1
     # 初始化吉他
-    guitar = Guitar(guitar_string_list)
-    # 设定各手指状态
+    guitar = Guitar(guitar_string_list, use_harm_note)
+    # 设定各手指状态（与 CLI 一致）
     leftFingers = [
-        LeftFinger(1, guitar_string_list[2], 1),
-        LeftFinger(2, guitar_string_list[2], 2),
-        LeftFinger(3, guitar_string_list[2], 3),
-        LeftFinger(4, guitar_string_list[2], 4)
+        LeftFinger(1, guitar_string_list[1], 5),
+        LeftFinger(2, guitar_string_list[1], 6),
+        LeftFinger(3, guitar_string_list[1], 7),
+        LeftFinger(4, guitar_string_list[1], 8)
     ]
     # 初始化左手
     initLeftHand = LeftHand(leftFingers)
@@ -339,7 +414,8 @@ def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number
         addPitchwheel(left_hand_recorder_file, pitch_wheel_map)
 
     leftHand2Animation(avatar, left_hand_recorder_file,
-                       left_hand_animation_file, FPS, max_string_index, False, seed)
+                       left_hand_animation_file, FPS, max_string_index,
+                       disable_barre=disable_barre, seed=seed)
 
     # 下面是处理右手的部分，右手要视情况分电吉他与古典吉他两种情况处理。
     print('开始生成右手演奏数据')
@@ -347,10 +423,12 @@ def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number
         leftHand2ElectronicRightHand(
             left_hand_recorder_file, right_hand_recorder_file)
         ElectronicRightHand2Animation(
-            avatar, right_hand_recorder_file, right_hand_animation_file, FPS)
+            avatar, right_hand_recorder_file, right_hand_animation_file, FPS, max_string_index)
     else:
+        is_playing_bass = max_string_index < 5
         initRightHand = RightHand(
-            usedFingers=[], rightFingerPositions=[max_string_index, 2, 1, 0], preUsedFingers=[])
+            usedFingers=[], rightFingerPositions=[max_string_index, 2, 1, 0],
+            preUsedFingers=[], is_playing_bass=is_playing_bass)
 
         initRightHandRecorder = RightHandRecorder()
         initRightHandRecorder.addHandPose(initRightHand, 0, 0)
@@ -376,7 +454,16 @@ def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number
     animated_guitar_string(left_hand_recorder_file,
                            guitar_string_recorder_file, FPS)
 
-    finall_info = f'全部执行完毕:\nrecorder文件被保存到了:{left_hand_recorder_file} 和 {right_hand_recorder_file}\n动画文件被保存到了:{left_hand_animation_file} 和 {right_hand_animation_file}\n吉他弦动画文件被保存到了:{guitar_string_recorder_file}'
+    animation_config_file = OUTPUT_ANIMATION_CONFIG_DIR / f"{avatar}_{filename}_{track_number_string}_animation_config.json"
+    animation_config = {
+        "guitar_string_recorder_file": str(guitar_string_recorder_file),
+        "left_hand_animation_file": str(left_hand_animation_file),
+        "right_hand_animation_file": str(right_hand_animation_file),
+    }
+    with open(animation_config_file, "w") as f:
+        json.dump(animation_config, f, indent=4)
+
+    finall_info = f'全部执行完毕:\nrecorder文件被保存到了:{left_hand_recorder_file} 和 {right_hand_recorder_file}\n动画文件被保存到了:{left_hand_animation_file} 和 {right_hand_animation_file}\n吉他弦动画文件被保存到了:{guitar_string_recorder_file}\nBlender 插件动画配置文件:{animation_config_file}'
 
     print(finall_info)
 

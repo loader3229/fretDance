@@ -1,5 +1,6 @@
 import unittest
-from src.utils.utils import verifyValidCombination
+import numpy as np
+from src.utils.utils import slerp, verifyValidCombination
 
 
 class TestUtils(unittest.TestCase):
@@ -23,6 +24,27 @@ class TestUtils(unittest.TestCase):
             {'index': 2, 'fret': 0, 'finger': 1},
         ]
         self.assertEqual(verifyValidCombination(result), False)
+
+
+class TestSlerp(unittest.TestCase):
+    def test_slerp_quaternion_rotation(self):
+        q1 = np.array([0.0, 0.0, 0.0, 1.0])
+        # 绕 z 轴旋转 60°
+        q2 = np.array([0.0, 0.0, np.sin(np.pi / 6), np.cos(np.pi / 6)])
+
+        # 中点应为旋转 30°
+        expected_mid = np.array(
+            [0.0, 0.0, np.sin(np.pi / 12), np.cos(np.pi / 12)])
+        mid = slerp(q1, q2, 0.5)
+        np.testing.assert_allclose(mid, expected_mid, atol=1e-12)
+        np.testing.assert_allclose(np.linalg.norm(mid), 1.0, atol=1e-12)
+
+        # 端点应返回原四元数
+        np.testing.assert_allclose(slerp(q1, q2, 0.0), q1, atol=1e-12)
+        np.testing.assert_allclose(slerp(q1, q2, 1.0), q2, atol=1e-12)
+
+        # 点积为负时选择较短路径，结果与正向 q2 一致
+        np.testing.assert_allclose(slerp(q1, -q2, 0.5), mid, atol=1e-12)
 
 
 if __name__ == "__main__":

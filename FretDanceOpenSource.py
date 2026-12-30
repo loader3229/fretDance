@@ -2,14 +2,12 @@
 # 以 fretDancer.ipynb 为蓝本制作的命令行工具
 import argparse
 import json
-from pathlib import Path
 
 import numpy as np
-from mido import MidiFile
 
 from src.HandPoseRecorder import HandPoseRecordPool, HandPoseRecorder, RightHandRecorder
 from src.guitar.Guitar import Guitar
-from src.guitar.GuitarString import createGuitarStrings, getKeynoteByValue
+from src.guitar.GuitarString import createGuitarStrings
 from src.hand.LeftFinger import LeftFinger
 from src.hand.LeftHand import LeftHand
 from src.hand.RightHand import RightHand
@@ -29,17 +27,19 @@ from src.utils.paths import (
     controller_info_path,
     ensure_output_dirs,
 )
-from FretDancer import (leftHand2ElectronicRightHand, update_recorder_pool,
-                        update_right_hand_recorder_pool)
+from FretDancer import (
+    GUITAR_TYPE_OPTIONS,
+    leftHand2ElectronicRightHand,
+    list_track_note_counts,
+    parse_fps,
+    parse_string_notes,
+    parse_tracks,
+    resolve_midi_path,
+    update_recorder_pool,
+    update_right_hand_recorder_pool,
+)
 
 VERSION = "2609"
-
-# 各吉他类型的默认弦音高（从高音弦到低音弦排列），根据角色名后缀自动选择：
-# _E 后缀用电吉他，_B 后缀用贝斯，其它用古典吉他
-GUITAR_TYPE_OPTIONS = {
-    "guitar": ["e", "b", "G", "D", "A", "E1"],
-    "bass": ["G1", "D1", "A1", "E2"],
-}
 
 
 def is_legacy_avatar(avatar: str) -> bool:
@@ -69,52 +69,6 @@ def list_avatars():
     print("\n提示：以 _E 结尾的角色使用电吉他（匹克演奏），以 _B 结尾的角色使用贝斯（指弹），请确保 MIDI 也是对应的谱子。")
     print("旧版本角色使用历史数据格式，会自动选择对应版本的动画计算方法，无需额外操作。")
     return files
-
-
-def resolve_midi_path(midi_arg: str) -> Path:
-    """解析 MIDI 路径，支持完整路径或 asset/midi 下的文件名（可省略 .mid 后缀）"""
-    candidates = [
-        Path(midi_arg),
-        MIDI_DIR / midi_arg,
-        MIDI_DIR / (midi_arg + ".mid"),
-    ]
-    for path in candidates:
-        if path.is_file():
-            return path
-    raise FileNotFoundError(
-        f"找不到 MIDI 文件：{midi_arg}\n"
-        f"尝试过的路径：{candidates}\n"
-        f"提示：可以把 MIDI 文件放到 {MIDI_DIR} 目录下，然后用文件名（不含后缀）来引用。"
-    )
-
-
-def parse_string_notes(notes_str: str) -> list:
-    """解析自定义弦音高字符串，如 "e, b, G, D, A, E1\""""
-    notes = [n.strip() for n in notes_str.replace("，", ",").split(",") if n.strip()]
-    for note in notes:
-        if getKeynoteByValue(note) is False:
-            raise ValueError(f"无效的弦音高：{note}")
-    return notes
-
-
-def parse_tracks(tracks_str: str) -> list:
-    """解析轨道编号字符串，如 "0,1\""""
-    try:
-        return [int(t.strip()) for t in tracks_str.split(",") if t.strip()]
-    except ValueError:
-        raise ValueError(f"无效的轨道编号：{tracks_str}（多个轨道请用逗号分隔，如 0,1）")
-
-
-def list_track_note_counts(midi_path: str) -> list:
-    """列出 MIDI 文件每个轨道的名称和音符数，返回 (轨道号, 名称, 音符数) 列表"""
-    mid_file = MidiFile(midi_path)
-    tracks = []
-    for index, track in enumerate(mid_file.tracks):
-        note_count = sum(
-            1 for msg in track if msg.type == "note_on" and msg.velocity > 0)
-        name = track.name.strip() if track.name else ""
-        tracks.append((index, name, note_count))
-    return tracks
 
 
 def cmd_info(args):
@@ -156,7 +110,7 @@ def cmd_generate(args):
 
     track_number = parse_tracks(args.tracks)
 
-    FPS = args.fps
+    FPS = parse_fps(args.fps)
     channel_number = args.channel
     octave_down_checkbox = args.octave_down
     capo_number = args.capo
@@ -374,8 +328,8 @@ def main():
                                  help="要使用的 MIDI 轨道编号，多个轨道用逗号分隔（默认: 0）")
     parser_generate.add_argument("-c", "--channel", type=int, default=-1,
                                  help="MIDI 通道编号，-1 表示接受所有通道（默认: -1）")
-    parser_generate.add_argument("--fps", type=int, default=24,
-                                 help="Blender 中的 FPS（默认: 24）")
+    parser_generate.add_argument("--fps", type=parse_fps, default=24,
+                                 help="Blender 中的 FPS（默认: 24，支持小数如 23.976）")
     parser_generate.add_argument("-s", "--string-notes", default=None,
                                  help='自定义弦音高，用逗号分隔，如 "e, b, G, D, A, E1"。默认根据角色名后缀自动选择：_E 用电吉他，_B 用贝斯，其它用古典吉他')
     parser_generate.add_argument("--octave-down", action="store_true",

@@ -2,7 +2,7 @@
 
 MIDI → 吉他/贝斯演奏动画数据生成器（Python 3.10+，uv 管理）。核心算法：左手按弦熵最小化求解 + 右手拨法搜索，输出 JSON 动画数据，由 Blender 插件导入生成关键帧。**本仓库原作者已停止更新**（继任者：MusicDoll 系列），改动以保持兼容为主，不做大重构。
 
-## 入口文件（注意拼写，不要"纠正"）
+## 入口文件
 
 | 文件 | 作用 |
 | --- | --- |
@@ -19,11 +19,12 @@ uv sync                                          # 安装依赖
 uv run FretDanceOpenSource.py list               # 列出角色
 uv run FretDanceOpenSource.py info <midi名>      # 查看 MIDI 信息
 uv run FretDanceOpenSource.py generate -a <角色> -m <midi名>
+uv sync --extra ui                               # 安装 Gradio 依赖后运行界面
 uv run main.py                                   # Gradio 界面
-python -m unittest tests.testUtils               # 运行测试
+uv run python -m unittest discover -s tests -p "test*.py"   # 运行全部测试
 ```
 
-`generate` 默认 FPS=24；Gradio 界面默认 FPS=30。两处默认值不同是有意为之，改其中一处需检查另一处的文档。
+`generate` 默认 FPS=24；Gradio 界面默认 FPS=30。两处默认值不同是有意为之，改其中一处需检查另一处的文档。Gradio 界面与 CLI 共用 `FretDancer.main()`，参数（含禁用横按、启用泛音、随机种子等）已对齐。
 
 ## 目录约定
 
@@ -39,7 +40,7 @@ python -m unittest tests.testUtils               # 运行测试
 2. **弦音高表示**：如 `"e, b, G, D, A, E1"`，从高音弦到低音弦；大小写与数字后缀表示八度，解析见 `FretDanceOpenSource.py` 的 `parse_string_notes`。
 3. **依赖以 pyproject.toml 为准**（uv.lock 同步）；`requirements.txt` 是旧版 pinned 清单，仅老用户使用，新增依赖不加进去。
 4. 代码注释、日志、CLI 输出均为中文（部分双语），保持风格一致。
-5. 输出文件名格式固定为 `{midi名}_{轨道号}_{用途}.json`（动画文件带 `{角色}_` 前缀），路径拼接逻辑在 `FretDancer.py` 的 `main()` 与 `FretDanceOpenSource.py` 的 `cmd_generate()`，改动需两处同步。
+5. 输出文件名格式固定为 `{midi名}_{轨道号}_{用途}.json`（动画文件带 `{角色}_` 前缀）；路径常量集中在 `src/utils/paths.py`，文件命名与拼接逻辑在 `FretDancer.py` 的 `main()` 与 `FretDanceOpenSource.py` 的 `cmd_generate()`，改动需两处同步。
 
 ## 深入文档
 

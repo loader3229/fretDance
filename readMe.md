@@ -26,12 +26,12 @@ Requires Python 3.10+. With [uv](https://docs.astral.sh/uv/) installed:
 uv sync
 uv run FretDanceOpenSource.py list        # list available avatars (asset/controller_infos)
 uv run FretDanceOpenSource.py info lemon  # inspect a MIDI file in asset/midi
-uv run FretDanceOpenSource.py generate -a asuka -m lemon   # generate animation data
+uv run FretDanceOpenSource.py generate -a asuka -m lemon -t 1   # generate animation data (notes on track 1)
 ```
 
-Key `generate` options: `-t` MIDI tracks, `-c` channel, `--fps` (default 24), `-s` custom string notes, `--capo`, `--octave-down`, `--disable-barre`, `--use-harm-note`. Full parameter reference: [docs/getting-started.md](docs/getting-started.md).
+Key `generate` options: `-t` MIDI tracks, `-c` channel, `--fps` (default 24), `-s` custom string notes, `--capo`, `--octave-down`, `--disable-barre`, `--use-harm-note`, `--seed`. Full parameter reference: [docs/getting-started.md](docs/getting-started.md).
 
-There is also a Gradio web UI (`uv run main.py`, default FPS 30) and an original notebook version (`fretDancer.ipynb`).
+There is also a Gradio web UI (`uv sync --extra ui` then `uv run main.py`, default FPS 30) and an original notebook version (`fretDancer.ipynb`).
 
 ### Note to English Readers:
 

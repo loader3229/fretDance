@@ -225,36 +225,28 @@ def rotate_vector(euler_angles: list):
     return rotated_vector
 
 
-def slerp(q1, q2, t_tan):
+def slerp(q1, q2, t):
     """
     四元数球面线性插值 (Spherical Linear Interpolation)
     :param q1: 第一个四元数 [x, y, z, w]
     :param q2: 第二个四元数 [x, y, z, w]
-    :param t: 插值参数 [0, 1]
+    :param t: 插值参数，0 返回 q1，1 返回 q2，可外推
     :return: 插值后的四元数
     """
     # 标准化四元数
+    q1 = np.asarray(q1, dtype=float)
+    q2 = np.asarray(q2, dtype=float)
     q1 = q1 / linalg.norm(q1)
     q2 = q2 / linalg.norm(q2)
 
-    # 如果两个四元数相同，直接返回
-    if np.allclose(q1, q2):
-        return q1
-
-    # 计算两个四元数旋转值的夹角
-    angel_max = np.arccos(np.dot(q1, q2)) / \
-        np.linalg.norm(q1)
-    tan_angel_max = np.tan(angel_max)
-    current_angel = tan_angel_max * t_tan
-    t = current_angel / angel_max
-
     # 计算点积
-    dot = np.dot(q1, q2)
+    dot = float(np.dot(q1, q2))
 
     # 如果点积为负，取反一个四元数以选择较短的路径
     if dot < 0.0:
         q2 = -q2
         dot = -dot
+    dot = min(dot, 1.0)
 
     # 如果四元数非常接近，使用线性插值避免数值不稳定
     if dot > 0.9995:
@@ -270,7 +262,8 @@ def slerp(q1, q2, t_tan):
     s1 = np.cos(theta) - dot * sin_theta / sin_theta_0
     s2 = sin_theta / sin_theta_0
 
-    return s1 * q1 + s2 * q2
+    result = s1 * q1 + s2 * q2
+    return result / linalg.norm(result)
 
 
 def lerp_by_fret(fret: float, value_1: Any, value_12: Any) -> Any:
@@ -311,15 +304,13 @@ def lerp_by_fret(fret: float, value_1: Any, value_12: Any) -> Any:
                 raise ValueError(
                     "value_1 and value_12 must have the same length.")
 
-    if is_quaternion:
-        # 计算插值参数
-        t_tan = (ratio_fret - ratio_1) / (ratio_12 - ratio_1)
+    # 计算插值参数
+    t = (ratio_fret - ratio_1) / (ratio_12 - ratio_1)
 
+    if is_quaternion:
         # 四元数情况：使用球面线性插值
-        return slerp(value_1, value_12, t_tan)
+        return slerp(value_1, value_12, t)
     else:
-        # 计算插值参数
-        t = (ratio_fret - ratio_1) / (ratio_12 - ratio_1)
         # 三元向量情况：使用线性插值
         return value_1 + (value_12 - value_1) * t
 

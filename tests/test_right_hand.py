@@ -32,6 +32,20 @@ class TestGeneratePossibleRightHands(unittest.TestCase):
             [0, 1], ALL_FINGERS, ALL_STRINGS)
         self.assertGreater(len(combinations), 0)
 
+    def test_low_strings_have_four_positions_and_cover_all_touched(self):
+        finger_index = {"p": 0, "i": 1, "m": 2, "a": 3}
+        for touched in ([4, 3], [4, 3, 2], [3, 2, 1, 0]):
+            combinations = generatePossibleRightHands(
+                touched, ALL_FINGERS, ALL_STRINGS)
+            self.assertGreater(len(combinations), 0)
+            for combo in combinations:
+                positions = combo["rightFingerPositions"]
+                used = combo["usedFingers"]
+                self.assertEqual(len(positions), 4)
+                self.assertEqual(len(used), len(set(used)))
+                covered = {positions[finger_index[f]] for f in used}
+                self.assertEqual(covered, set(touched))
+
 
 class TestRightHand(unittest.TestCase):
     def test_construction_stores_fields(self):

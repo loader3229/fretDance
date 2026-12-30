@@ -54,7 +54,7 @@ Blender 插件 (src/fret_dance_addon)
 由 Blender 插件"导出人物信息"生成，驱动动画端插值，关键字段：
 
 - `LEFT_FINGER_POSITIONS`：左手四锚点 `P0~P3`（对应 Blender 中 `Fret_P0~P3` 记录器，几何含义为 1弦/最低弦 × 1品/12品），动画端按 12 平均律在品方向、按弦序在弦方向做双线性插值（`twiceLerpFingers`）
-- `RIGHT_HAND_POSITIONS`：右手各状态（Low/End/High）的控制器与手指位置；新版含 `Normal_P0_H_R`/`Normal_P3_H_R` 键，缺少这两个键的旧版角色由 `is_legacy_avatar()` 自动识别并走旧版计算
+- `RIGHT_HAND_POSITIONS`：右手各状态（Low/End/High）的控制器与手指位置。运行时 `RightHand.calculateRightHandFingers` 按数据中的键名自动选择新版（`Normal_P0_H_R`/`Normal_P3_H_R`）或旧版计算方法；CLI `list` 用 `is_legacy_avatar()` 标注“旧版本”仅用于展示
 
 ## 4. 输出文件体系（output/，均被 .gitignore 忽略）
 
@@ -64,14 +64,15 @@ Blender 插件 (src/fret_dance_addon)
 | `hand_recorder/` | `<曲名>_<轨道>_lefthand_recorder.json` / `_righthand_…` | 求解出的最优手型轨迹（与角色无关，只与 MIDI/定弦有关） |
 | `hand_animation/` | `<角色>_<曲名>_<轨道>_lefthand_animation.json` / `_righthand_…` | 逐帧控制器位置（与角色绑定） |
 | `string_recorder/` | `<曲名>_<轨道>_guitar_string_recorder.json` | 弦振动逐帧数据 |
-| `animation_config/` | `<角色>_<曲名>_<轨道>_animation_config.json` | 三个动画文件路径的总配置，供插件"一键生成全部动画" |
+| `animation_config/` | `<角色>_<曲名>_<轨道>_animation_config.json` | 三个动画文件路径的总配置（绝对路径），供插件"一键生成全部动画" |
 
 注意：`hand_recorder` 与角色无关，同一 MIDI 换角色重跑时左手/右手求解会重复计算；`hand_animation` 才是角色相关产物。
 
 ## 5. 设计要点与约束
 
-- **熵最小化搜索**：`HandPoseRecordPool(100)` 表示每一步只保留熵最小的 100 条候选轨迹，是速度/质量的核心权衡；轨迹中断（找不到合法按法）时重复上一手型兜底。
+- **熵最小化搜索**：`HandPoseRecordPool(100)` 表示每一步只保留熵最小的 100 条候选轨迹，是速度/质量的核心权衡；左手轨迹中断（找不到合法按法）时重复上一手型兜底。
 - **左右手解耦**：右手求解读取已落盘的左手记录文件（而非内存传递），因此左手 JSON 是两者的接口。
 - **角色差异集中在后缀分支**：`avatar.endswith("_E")` 决定电吉他路径，`_B`/其他走指弹路径，定弦默认值随角色后缀切换。
+- **横按数据兼容**：角色配置缺少 `BARRE_LEFT_HAND_POSITIONS`（或其中缺少 `I_L`）时，`leftHand2Animation` 会自动禁用横按并打印警告，避免读取横按数据时崩溃。
 - **Blender 插件与生成端只通过 JSON 耦合**：插件不依赖 Python 端代码；控制器命名约定（`Fret_P0~P3`、`H_L`/`HP_L`/`T_R` 等）是两端的隐式协议，详见 [one_click_init.md](../src/fret_dance_addon/one_click_init.md) 的"面板与代码对照"一节。
-- **已知局限**：测试覆盖薄弱（仅 `verifyValidCombination`）；无 lint/CI 配置；本仓库已停止功能开发。
+- **已知局限**：测试覆盖仍有限（`tests/` 下 4 个测试文件）；已配置 `ruff` 与 `pytest` 的 CI（`.github/workflows/ci.yml`）；本仓库已停止功能开发。

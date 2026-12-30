@@ -214,17 +214,6 @@ def sort_fingers(finger_list: List[Any]):
     return [item['string'] for item in sorted_list]
 
 
-# 这里把p指的重复演奏进行处理，只留下可能的情况，并只留一个p指数据
-def process_p_fingers(result):
-    p_fingers = [f for f in result if f['finger'] == 'p']
-    strings = [f['string'] for f in p_fingers]
-    if abs(strings[0] - strings[1]) != 1:
-        return None
-    min_string = min(strings)
-    result.remove({'finger': 'p', 'string': min_string})
-    return result
-
-
 def get_usedFingers(finger_list: List[Any], usedStrings: List[int]):
     return [item['finger'] for item in finger_list if item['string'] in usedStrings]
 
