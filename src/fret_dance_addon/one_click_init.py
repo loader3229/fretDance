@@ -3,9 +3,17 @@ from collections import defaultdict
 from mathutils import Matrix, Vector  # type: ignore
 from .base_states import BaseState, Instruments, BasePositions, LeftHandStates, RightHandStates
 
-# 12平均律品格位置：弦枕(0品)到12品的距离是弦长的一半，弦枕到1品的距离是弦长的(1 - 2^(-1/12))
-# 所以 1品位置 = F0 + (F12 - F0) * 2 * (1 - 2^(-1/12))，与动画端lerp_by_fret的1品/12品锚点定义一致
-FRET_1_RATIO = 2 * (1 - 2 ** (-1 / 12))
+# 12平均律品格位置：弦枕(0品)到12品品格丝的距离是弦长的一半，
+# 品格丝 n 距弦枕的比例 = 2 * (1 - 2^(-n/12))（0品=0，12品品格丝=1）。
+# 按弦时手指落在两条品格丝之间的品格空间内：
+# Fret_P0/Fret_P1（1品按弦点）取 0.5 品，Fret_P2/Fret_P3（12品按弦点）取 11.5 品
+def fret_position_ratio(fret: float) -> float:
+    """品格数 fret 对应的弦上位置比例（相对 0品~12品 距离）"""
+    return 2 * (1 - 2 ** (-fret / 12))
+
+
+FRET_PRESS_1_RATIO = fret_position_ratio(0.5)    # 0品弦枕~1品品格丝之间
+FRET_PRESS_12_RATIO = fret_position_ratio(11.5)  # 11品品格丝~12品品格丝之间
 
 # 吉他定位点所在的集合名
 GUITAR_POINT_COLLECTION = "GuitarPoints"
@@ -433,8 +441,8 @@ def record_base_states(base_state: BaseState, right_hand_locations: dict = None,
 def one_click_initialize(instruments: Instruments, record_states: bool = True) -> dict:
     """
     一键初始化：创建所有控制器与记录器，并根据吉他定位点自动计算摆放指板记录器。
-    Fret_P0: 1弦1品   Fret_P1: 最低弦1品
-    Fret_P2: 1弦12品  Fret_P3: 最低弦12品
+    Fret_P0: 1弦1品按弦点(0.5品)   Fret_P1: 最低弦1品按弦点(0.5品)
+    Fret_P2: 1弦12品按弦点(11.5品) Fret_P3: 最低弦12品按弦点(11.5品)
     同时把右手Low/End/High三个状态的记录器摆到吉他上的期望位置（由右手定位点决定，约拨弦处）。
     还会按已配置角色场景的约定自动配置子父子关系（旋转控制器挂手掌、部分右手手指挂拇指/手掌）；
     手臂/拇指IK轴心挂角色骨骼由「初始化mmd骨骼」完成；已挂到角色的HP_R/TP_R保持当前位置
@@ -479,11 +487,13 @@ def one_click_initialize(instruments: Instruments, record_states: bool = True) -
         result['geometry_error'] = geometry_error
         print(f"一键初始化: {geometry_error}，跳过Fret_P0~P3与右手状态的摆放")
     else:
+        s1_span = points[(1, 12)] - points[(1, 0)]
+        low_span = points[(low_string, 12)] - points[(low_string, 0)]
         positions = {
-            'Fret_P0': points[(1, 0)] + (points[(1, 12)] - points[(1, 0)]) * FRET_1_RATIO,
-            'Fret_P1': points[(low_string, 0)] + (points[(low_string, 12)] - points[(low_string, 0)]) * FRET_1_RATIO,
-            'Fret_P2': points[(1, 12)],
-            'Fret_P3': points[(low_string, 12)],
+            'Fret_P0': points[(1, 0)] + s1_span * FRET_PRESS_1_RATIO,
+            'Fret_P1': points[(low_string, 0)] + low_span * FRET_PRESS_1_RATIO,
+            'Fret_P2': points[(1, 0)] + s1_span * FRET_PRESS_12_RATIO,
+            'Fret_P3': points[(low_string, 0)] + low_span * FRET_PRESS_12_RATIO,
         }
 
         for recorder_name, location in positions.items():
