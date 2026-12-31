@@ -64,8 +64,20 @@ class FRET_DANCE_OT_check_status(Operator):
     def execute(self, context):
         scene = context.scene
         base_state = BaseState(Instruments(int(scene.fret_dance_instruments)))
-        base_state.check_objects_status()
-        self.report({'INFO'}, "Check complete. See console for details.")
+        result = base_state.check_objects_status()
+        ctrl = result['controllers']
+        rec = result['recorders']
+        overall = result['overall']
+        summary = (f"控制器 {ctrl['existing']}/{ctrl['total']}，记录器 {rec['existing']}/{rec['total']}，"
+                   f"对象总计 {overall['existing']}/{overall['total']}，完成度 {result['completion']:.1f}%")
+        missing_names = result.get('missing_names', [])
+        if overall['missing'] > 0:
+            preview = '、'.join(missing_names[:8])
+            suffix = f" 等共 {len(missing_names)} 个" if len(missing_names) > 8 else ''
+            self.report(
+                {'WARNING'}, f"检查完成：缺失 {overall['missing']} 个对象（{summary}）；缺失对象: {preview}{suffix}（完整列表见系统控制台）")
+        else:
+            self.report({'INFO'}, f"检查完成：全部对象齐全（{summary}）")
         return {'FINISHED'}
 
 

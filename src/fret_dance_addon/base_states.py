@@ -564,6 +564,12 @@ class BaseState():
         print("检查完成")
         print("=" * 50)
 
+        missing_names = (missing_left_ctrl + missing_right_ctrl + missing_left_finger_ctrl +
+                         missing_right_finger_ctrl + missing_hand_rot_ctrl +
+                         missing_fret_rec + missing_left_pos_rec + missing_right_pos_rec +
+                         missing_right_rot_rec + missing_guidelines)
+        completion = total_existing / total_objects * 100 if total_objects > 0 else 0.0
+
         return {
             'controllers': {
                 'existing': existing_ctrl,
@@ -579,7 +585,9 @@ class BaseState():
                 'existing': total_existing,
                 'missing': total_missing,
                 'total': total_objects
-            }
+            },
+            'missing_names': missing_names,
+            'completion': completion
         }
 
     def create_or_update_object(self, obj_name, obj_type="cube", collection=None, rotation_mode='QUATERNION'):
