@@ -102,7 +102,7 @@ MIDI → notes_map/pitch_wheel_map/messages
 - **可复现性**：`--seed` 同时作用于 `random.Random`（音符精简）、`np.random.default_rng`（左手抖动）与 `np.random.seed`（旧版右手定位）。
 - **角色数据格式**：`load_avatar_data` 必须先探测格式再归一化；`supports_barre` 为 False 时自动禁用横按并警告。
 - **插件对象协议**：`Fret_P0`=1 弦 1 品、`Fret_P1`=最低弦 1 品、`Fret_P2`=1 弦 12 品、`Fret_P3`=最低弦 12 品；`HP/TP` 是 IK 极向目标，不参与吉他绑定、已挂角色时不被一键初始化搬动；左手 `P4` 已彻底移除（只存在 `Fret_P0~P3` 与 12 组左手状态组合），`setup_all_objects()` 会清理旧场景残留的 `Fret_P4` / `*_P4_*` 记录器物体。
-- **绑定不变量**：`bind_guitar_objects` 先快照全部世界矩阵，父级 `matrix_parent_inverse` 必须为单位阵；已挂在其他控制器下的子控制器跳过（随父级跟随）。
+- **绑定不变量**：`bind_guitar_objects` 先快照全部世界矩阵，父级 `matrix_parent_inverse` 必须为单位阵；已挂在其他控制器下的子控制器跳过（随父级跟随）；独立吉他弦物体 `string{数字}` 存在时也一并绑定到吉他物体；已有动作曲线的 `location`/`rotation_quaternion` 关键帧会按 `新有效父级矩阵^-1 @ 旧有效父级矩阵` 重新换算，避免绑定/解绑后播放时控制器错位。
 
 ## 常见改动定位
 

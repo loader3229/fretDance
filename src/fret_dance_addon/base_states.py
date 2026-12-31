@@ -1330,13 +1330,21 @@ def _is_guitar_point_name(name: str) -> bool:
     return (parts[1].startswith('F') and parts[1][1:].isdigit()) or parts[1] == 'Right'
 
 
+def _is_guitar_string_name(name: str) -> bool:
+    """判断物体名是否为独立吉他弦：string{数字}（忽略.001等重名后缀）"""
+    base = name.split('.')[0]
+    return base.startswith('string') and base[6:].isdigit()
+
+
 def collect_guitar_binding_objects() -> list:
     """
-    收集需要跟随吉他移动的物体：吉他定位点、手/手指控制器与全部记录器
+    收集需要跟随吉他移动的物体：吉他定位点、手/手指控制器、全部记录器
+    以及独立吉他弦物体（string{数字}）
     （手臂/拇指IK轴心HP/TP跟随角色骨骼，不包含），不存在的自动跳过
     """
     names = list(GUITAR_CONTROLLER_NAMES)
     names.extend(obj.name for obj in bpy.data.objects if _is_guitar_point_name(obj.name))
+    names.extend(obj.name for obj in bpy.data.objects if _is_guitar_string_name(obj.name))
     # 记录器用指弹吉他的全量集合，缺少的物体自动跳过
     base = BaseState(Instruments.FINGER_STYLE_GUITAR)
     names.extend(base.guitar_fret_positions.values())
@@ -1372,10 +1380,85 @@ def _set_world_parent(obj, parent, matrix_world=None) -> None:
     bpy.context.view_layer.update()
 
 
+def _transform_action_for_parent_change(obj, transform):
+    """
+    父级空间改变时（transform = 新有效父级矩阵^-1 @ 旧有效父级矩阵），
+    把物体已有动画曲线中的局部值左乘 transform，使动画的世界空间运动保持不变。
+    只处理控制器会用到的 location 与 rotation_quaternion 曲线。
+    """
+    if obj.animation_data is None or obj.animation_data.action is None:
+        return
+    if _is_identity_matrix(transform):
+        return
+
+    action = obj.animation_data.action
+    fcurves = {(fc.data_path, fc.array_index): fc for fc in action.fcurves}
+    loc_fcurves = [fcurves.get(('location', i)) for i in range(3)]
+    quat_fcurves = [fcurves.get(('rotation_quaternion', i)) for i in range(4)]
+
+    if any(fc is not None for fc in loc_fcurves):
+        key_maps = [
+            {round(kp.co.x, 6): kp for kp in fc.keyframe_points} if fc else {}
+            for fc in loc_fcurves
+        ]
+        frames = sorted(set().union(*(m.keys() for m in key_maps)))
+        for frame in frames:
+            old_value = mathutils.Vector([
+                key_maps[i][frame].co.y if frame in key_maps[i]
+                else (loc_fcurves[i].evaluate(frame) if loc_fcurves[i] else obj.location[i])
+                for i in range(3)
+            ])
+            new_value = transform @ old_value
+            for i in range(3):
+                kp = key_maps[i].get(frame)
+                if kp is not None:
+                    delta = new_value[i] - old_value[i]
+                    kp.co.y += delta
+                    kp.handle_left.y += delta
+                    kp.handle_right.y += delta
+
+    if any(fc is not None for fc in quat_fcurves):
+        rotation_transform = transform.to_quaternion().normalized()
+        key_maps = [
+            {round(kp.co.x, 6): kp for kp in fc.keyframe_points} if fc else {}
+            for fc in quat_fcurves
+        ]
+        frames = sorted(set().union(*(m.keys() for m in key_maps)))
+        for frame in frames:
+            old_quat = mathutils.Quaternion([
+                key_maps[i][frame].co.y if frame in key_maps[i]
+                else (quat_fcurves[i].evaluate(frame) if quat_fcurves[i] else obj.rotation_quaternion[i])
+                for i in range(4)
+            ])
+            new_quat = rotation_transform @ old_quat
+            # 保持与原四元数同一半球，避免曲线数值跳变
+            if new_quat.dot(old_quat) < 0:
+                new_quat.negate()
+            for i in range(4):
+                kp = key_maps[i].get(frame)
+                if kp is not None:
+                    delta = new_quat[i] - old_quat[i]
+                    kp.co.y += delta
+                    kp.handle_left.y += delta
+                    kp.handle_right.y += delta
+
+    for fc in action.fcurves:
+        if fc.data_path in ('location', 'rotation_quaternion'):
+            fc.update()
+
+
+def _get_effective_parent_matrix(obj):
+    """获取物体当前的有效父级空间矩阵（父级世界矩阵 @ parent inverse），无父级时为单位阵"""
+    if obj.parent is None:
+        return mathutils.Matrix.Identity(4)
+    return obj.parent.matrix_world @ obj.matrix_parent_inverse
+
+
 def bind_guitar_objects(guitar_obj, bind: bool = True) -> dict:
     """
-    把吉他定位点与控制器绑定（parent）到吉他物体上，保持世界位置不变，
-    吉他移动时定位点与控制器跟随移动。bind=False时解除与该物体的父子关系（同样保持世界位置）。
+    把吉他定位点、控制器、记录器以及独立吉他弦物体（string{数字}）绑定（parent）
+    到吉他物体上，保持世界位置不变，吉他移动时它们跟随移动。
+    bind=False时解除与该物体的父子关系（同样保持世界位置）。
     已绑定但 parent inverse 不是单位阵的物体（旧版本绑定留下的）会被原地修正。
     返回{'bound'/'unbound': 操作的物体名列表, 'fixed': 修正 parent inverse 的物体名列表,
     'skipped': 已处于目标状态而跳过的物体名列表}
@@ -1388,11 +1471,19 @@ def bind_guitar_objects(guitar_obj, bind: bool = True) -> dict:
     world_before = {obj.name: obj.matrix_world.copy() for obj in objects}
     for obj in objects:
         matrix_world = world_before[obj.name]
+        if obj == guitar_obj:
+            # 目标物体本身无需绑定到自身
+            result['skipped'].append(obj.name)
+            continue
         if bind:
             if obj.parent == guitar_obj:
                 if _is_identity_matrix(obj.matrix_parent_inverse):
                     result['skipped'].append(obj.name)
                 else:
+                    old_effective = _get_effective_parent_matrix(obj)
+                    new_effective = guitar_obj.matrix_world
+                    _transform_action_for_parent_change(
+                        obj, new_effective.inverted() @ old_effective)
                     _set_world_parent(obj, guitar_obj, matrix_world)
                     result['fixed'].append(obj.name)
                 continue
@@ -1402,15 +1493,27 @@ def bind_guitar_objects(guitar_obj, bind: bool = True) -> dict:
                 if _is_identity_matrix(obj.matrix_parent_inverse):
                     result['skipped'].append(obj.name)
                 else:
+                    old_effective = _get_effective_parent_matrix(obj)
+                    new_effective = obj.parent.matrix_world
+                    _transform_action_for_parent_change(
+                        obj, new_effective.inverted() @ old_effective)
                     _set_world_parent(obj, obj.parent, matrix_world)
                     result['fixed'].append(obj.name)
                 continue
-            # 设置parent后重设世界矩阵补偿，保持世界位置不变
+            # 设置parent后重设世界矩阵补偿，保持世界位置不变；
+            # 已有动画曲线的局部值同步换算到新父级空间，避免播放时控制器错位
+            old_effective = _get_effective_parent_matrix(obj)
+            new_effective = guitar_obj.matrix_world
+            _transform_action_for_parent_change(
+                obj, new_effective.inverted() @ old_effective)
             _set_world_parent(obj, guitar_obj, matrix_world)
         else:
             if obj.parent != guitar_obj:
                 result['skipped'].append(obj.name)
                 continue
+            # 解绑后父级空间变为世界空间，同样换算已有动画曲线
+            old_effective = _get_effective_parent_matrix(obj)
+            _transform_action_for_parent_change(obj, old_effective)
             obj.parent = None
             obj.matrix_world = matrix_world
             bpy.context.view_layer.update()

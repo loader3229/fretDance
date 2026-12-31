@@ -173,7 +173,7 @@ class FRET_DANCE_OT_one_click_init(Operator):
 
 
 class FRET_DANCE_OT_bind_guitar(Operator):
-    """先选中吉他物体再点击：把吉他定位点(S*_F*/S*_Right)、手/手指控制器与全部记录器绑定到该物体上，吉他移动时它们跟随移动。手臂/拇指IK轴心(HP/TP)不绑定，应通过「初始化mmd骨骼」挂到角色肩/腕骨骼上跟随角色（绑定保持世界位置不变）"""
+    """先选中吉他物体再点击：把吉他定位点(S*_F*/S*_Right)、手/手指控制器、全部记录器以及独立吉他弦物体(string*)绑定到该物体上，吉他移动时它们跟随移动。手臂/拇指IK轴心(HP/TP)不绑定，应通过「初始化mmd骨骼」挂到角色肩/腕骨骼上跟随角色（绑定保持世界位置不变）"""
     bl_idname = "fret_dance.bind_guitar"
     bl_label = "绑定到吉他物体"
     bl_options = {'REGISTER', 'UNDO'}
@@ -190,7 +190,7 @@ class FRET_DANCE_OT_bind_guitar(Operator):
         skipped = result['skipped']
         parts = []
         if bound:
-            parts.append(f"已把{len(bound)}个定位点/控制器绑定到 {guitar_obj.name}")
+            parts.append(f"已把{len(bound)}个定位点/控制器/记录器/琴弦绑定到 {guitar_obj.name}")
         if fixed:
             parts.append(f"修正了{len(fixed)}个旧绑定的父级逆矩阵")
         if not parts:
@@ -201,7 +201,7 @@ class FRET_DANCE_OT_bind_guitar(Operator):
 
 
 class FRET_DANCE_OT_unbind_guitar(Operator):
-    """先选中吉他物体再点击：解除定位点/控制器与该物体的父子绑定，保持世界位置不变"""
+    """先选中吉他物体再点击：解除定位点/控制器/记录器/独立琴弦与该物体的父子绑定，保持世界位置不变"""
     bl_idname = "fret_dance.unbind_guitar"
     bl_label = "解绑吉他物体"
     bl_options = {'REGISTER', 'UNDO'}
@@ -216,10 +216,10 @@ class FRET_DANCE_OT_unbind_guitar(Operator):
         unbound = result['unbound']
         if unbound:
             self.report(
-                {'INFO'}, f"已解除{len(unbound)}个定位点/控制器与 {guitar_obj.name} 的绑定")
+                {'INFO'}, f"已解除{len(unbound)}个定位点/控制器/记录器/琴弦与 {guitar_obj.name} 的绑定")
         else:
             self.report(
-                {'WARNING'}, f"没有绑定在 {guitar_obj.name} 上的定位点/控制器，无需解绑")
+                {'WARNING'}, f"没有绑定在 {guitar_obj.name} 上的定位点/控制器/记录器/琴弦，无需解绑")
         return {'FINISHED'}
 
 

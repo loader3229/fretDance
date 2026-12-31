@@ -102,7 +102,7 @@ See the "Output File System" section of [docs/architecture.md](docs/architecture
 - **Reproducibility**: `--seed` applies to `random.Random` (note simplification), `np.random.default_rng` (left-hand jitter) and `np.random.seed` (legacy right-hand positioning).
 - **Avatar data format**: `load_avatar_data` must detect the format before normalization; when `supports_barre` is False, barre is disabled automatically with a warning.
 - **Add-on object protocol**: `Fret_P0` = string 1 fret 1, `Fret_P1` = lowest string fret 1, `Fret_P2` = string 1 fret 12, `Fret_P3` = lowest string fret 12; `HP/TP` are IK pole targets, excluded from guitar binding and not moved by One-Click Init when already attached to the character; Left-hand `P4` is fully removed (only `Fret_P0~P3` and 12 left-hand state combinations exist); `setup_all_objects()` deletes any legacy `Fret_P4` / `*_P4_*` recorder objects.
-- **Binding invariant**: `bind_guitar_objects` snapshots all world matrices first; the parent `matrix_parent_inverse` must be identity; sub-controllers already parented under other controllers are skipped (they follow their parent).
+- **Binding invariant**: `bind_guitar_objects` snapshots all world matrices first; the parent `matrix_parent_inverse` must be identity; sub-controllers already parented under other controllers are skipped (they follow their parent); separate guitar string objects `string{digits}` are also bound to the guitar object when present; existing `location`/`rotation_quaternion` action keyframes are re-expressed by `new effective parent matrix^-1 @ old effective parent matrix` so playback is not displaced after bind/unbind.
 
 ## Where to Make Common Changes
 
