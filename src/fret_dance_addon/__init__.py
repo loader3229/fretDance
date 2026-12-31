@@ -89,10 +89,11 @@ class WM_OT_mmd2blender_initialize(bpy.types.Operator):
     bl_options = {'REGISTER', 'UNDO'}
 
     def execute(self, context):
+        chain_length = int(context.scene.fret_dance_arm_ik_chain_length)
         try:
-            # 调用mmd2blender方法
-            mmd2blender()
-            self.report({'INFO'}, "MMD骨骼初始化完成")
+            # 调用mmd2blender方法，手臂 IK 链长由面板选项决定（2 或 3）
+            mmd2blender(arm_ik_chain_length=chain_length)
+            self.report({'INFO'}, f"MMD骨骼初始化完成（手臂IK链长={chain_length}）")
         except Exception as e:
             self.report({'ERROR'}, f"初始化失败: {str(e)}")
             return {'CANCELLED'}
@@ -722,6 +723,8 @@ class FRET_DANCE_PT_main_panel(Panel):
         row.operator("fret_dance.check_status")
         row.operator("fret_dance.setup_objects")
         row = box.row()
+        row.prop(scene, "fret_dance_arm_ik_chain_length")
+        row = box.row()
         row.operator("wm.mmd2blender_initialize", text="初始化mmd骨骼")
 
         # 第二大块：Choose left hand state
@@ -832,6 +835,16 @@ def register():
         default=True
     )
 
+    bpy.types.Scene.fret_dance_arm_ik_chain_length = EnumProperty(
+        name="手臂IK链长",
+        description="初始化mmd骨骼时手臂 MCH_ひじ IK 约束的链长。2: 仅 MCH_ひじ → MCH_腕（默认）；3: 额外包含肩C，兼容旧版模型",
+        items=[
+            ('2', "2", "链长 2：MCH_ひじ → MCH_腕"),
+            ('3', "3", "链长 3：包含肩C，兼容旧版模型"),
+        ],
+        default='2'
+    )
+
     # 注册类
     bpy.utils.register_class(FRET_DANCE_OT_setup_objects)
     bpy.utils.register_class(FRET_DANCE_OT_check_status)
@@ -879,6 +892,7 @@ def unregister():
     del bpy.types.Scene.fret_dance_right_hand_states
     del bpy.types.Scene.fret_dance_animation_file
     del bpy.types.Scene.fret_dance_one_click_record_states
+    del bpy.types.Scene.fret_dance_arm_ik_chain_length
 
 
 if __name__ == "__main__":

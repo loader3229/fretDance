@@ -101,10 +101,12 @@ def process_fore_arm_bones(armature, base_bone_name: str, suffix: str = ""):
     elif mch_wrist_bone:
         print(f"{mch_bone_name} 已存在，无需创建")
 
-    # 检查 wrist_bone 的父级是不是 mch_wrist_bone，如果不是就添加
-    if mch_wrist_bone and mch_wrist_bone.parent.name != f"MCH_腕{suffix}":
-        mch_wrist_bone.parent = edit_bones.get(f"MCH_腕{suffix}")
-        print(f"已设置 {mch_wrist_bone.name} 的父级为 {mch_wrist_bone.parent.name}")
+    # 检查 mch_wrist_bone 的父级是不是 MCH_腕，如果不是就添加（父级可能为空）
+    if mch_wrist_bone:
+        arm_mch_bone = edit_bones.get(f"MCH_腕{suffix}")
+        if arm_mch_bone and mch_wrist_bone.parent != arm_mch_bone:
+            mch_wrist_bone.parent = arm_mch_bone
+            print(f"已设置 {mch_wrist_bone.name} 的父级为 {mch_wrist_bone.parent.name}")
 
     # 检查腕捩的父级是不是mch_bone，如果不是就把父级设为mch_bone
     wrist_twist_bone = edit_bones.get(f"手捩{suffix}")
@@ -128,8 +130,11 @@ def process_fore_arm_bones(armature, base_bone_name: str, suffix: str = ""):
 
 def create_finger_MCH_bones(armature):
 
-    # 切换到编辑模式
-    bpy.ops.object.mode_set(mode='EDIT')
+    # 切换到编辑模式（mode_set 依赖活动对象，先确保活动对象是该骨架）
+    if bpy.context.view_layer.objects.active != armature:
+        bpy.context.view_layer.objects.active = armature
+    if bpy.context.mode != 'EDIT_ARMATURE':
+        bpy.ops.object.mode_set(mode='EDIT')
     edit_bones = armature.data.edit_bones
 
     current_bones = []
@@ -171,7 +176,7 @@ def create_finger_MCH_bones(armature):
             print(f"{bone_copy_name} 已存在，无需创建")
             continue
         # 复制骨骼
-        bone_copy = bpy.context.object.data.edit_bones.new("MCH_" + bone.name)
+        bone_copy = edit_bones.new("MCH_" + bone.name)
         bone_copy.head = bone.head
         bone_copy.tail = bone.tail
         bone_copy.roll = bone.roll
@@ -189,7 +194,7 @@ def create_finger_MCH_bones(armature):
         if not parent:
             continue
         new_parent_name = "MCH_" + parent.name
-        new_parent = bpy.context.object.data.edit_bones.get(new_parent_name)
+        new_parent = edit_bones.get(new_parent_name)
         if new_parent:
             copy_bone.parent = new_parent
             # 设置与父级为connected
@@ -235,17 +240,15 @@ def move_MCH_bones(armature, MCH_collection_name: str = "MCH"):
     """
     usage:这个方法用于在blender中将所有的MCH骨骼移动到MCH层
     """
-    # 确保在姿态模式下操作
-    if bpy.context.mode != 'POSE':
-        bpy.ops.object.mode_set(mode='POSE')
-
-    # 获取当前活动的骨架对象
     if not armature or armature.type != 'ARMATURE':
         print("错误: 没有选中的骨架对象")
         return
 
-    # 全选所有骨骼
-    bpy.ops.pose.select_all(action='SELECT')
+    # 确保骨架处于姿态模式（mode_set 依赖活动对象，先设为活动对象）
+    if bpy.context.view_layer.objects.active != armature:
+        bpy.context.view_layer.objects.active = armature
+    if bpy.context.mode != 'POSE':
+        bpy.ops.object.mode_set(mode='POSE')
 
     # 获取或创建MCH骨骼集合
     mch_collection = None
@@ -258,8 +261,8 @@ def move_MCH_bones(armature, MCH_collection_name: str = "MCH"):
     if not mch_collection:
         mch_collection = armature.data.collections.new(MCH_collection_name)
 
-    # 将所有包含'MCH'和"Tar"的骨骼分配到MCH集合中
-    for pose_bone in bpy.context.selected_pose_bones:
+    # 将所有包含'MCH'和"Tar"的骨骼分配到MCH集合中（直接遍历骨架骨骼，不依赖选中集合）
+    for pose_bone in armature.pose.bones:
         if 'MCH_' in pose_bone.name or 'Tar_' in pose_bone.name:
             # 将骨骼添加到MCH集合
             mch_collection.assign(pose_bone.bone)
@@ -456,20 +459,27 @@ def add_copy_rotation_constraint_for_bone(armature, bone_name, target_name, is_b
     print(f"已为骨骼 {bone_name} 添加Copy Rotation约束，目标为 {target_name}")
 
 
-def set_iks(armature):
+def set_iks(armature, arm_ik_chain_length: int = 2):
+    """
+    设置 IK 约束：手臂 IK 链长可通过 arm_ik_chain_length 指定为 2 或 3
+    （2：MCH_ひじ → MCH_腕；3：额外包含肩C/上臂，兼容旧版模型），手指 IK 固定为 3
+    """
     # 确保在姿态模式下操作
-    if bpy.context.mode != 'POSE':
-        bpy.ops.object.mode_set(mode='POSE')
-
-    # 获取当前活动的骨架对象
     if not armature or armature.type != 'ARMATURE':
         print("错误: 没有选中的骨架对象")
         return
+    if arm_ik_chain_length not in (2, 3):
+        print(f"警告: 无效的手臂 IK 链长 {arm_ik_chain_length}，已回退为 2")
+        arm_ik_chain_length = 2
+    if bpy.context.view_layer.objects.active != armature:
+        bpy.context.view_layer.objects.active = armature
+    if bpy.context.mode != 'POSE':
+        bpy.ops.object.mode_set(mode='POSE')
 
-    # 在MCH_ひじ.L上设置ik，目标是H_L,pole是HP_L,层数是3
+    # 在 MCH_ひじ 上设置手臂 IK，目标是 H_*，pole 是 HP_*，链长由参数决定
     for suffix in ["L", "R"]:
         add_ik_constraint_for_bone(
-            armature, f"MCH_ひじ.{suffix}", f"H_{suffix}", f"HP_{suffix}", 2)
+            armature, f"MCH_ひじ.{suffix}", f"H_{suffix}", f"HP_{suffix}", arm_ik_chain_length)
         add_ik_constraint_for_bone(
             armature, "MCH_親指２."+suffix, "T_"+suffix, "TP_"+suffix)
         add_ik_constraint_for_bone(armature, "MCH_人指３."+suffix, "I_"+suffix)
@@ -559,7 +569,7 @@ def set_parents():
         print(f"已设置 {rotation_controller_name} 的父对象为 {hand_controller_name}")
 
 
-def mmd2blender():
+def mmd2blender(arm_ik_chain_length: int = 2):
     # 获取当前活动的骨架对象
     armature = bpy.context.active_object
     if not armature or armature.type != 'ARMATURE':
@@ -585,7 +595,7 @@ def mmd2blender():
     move_objs_to_bones(armature)
     move_MCH_bones(armature)
 
-    set_iks(armature)
+    set_iks(armature, arm_ik_chain_length)
     set_locked_tracks(armature)
     set_copy_rotations(armature)
 
