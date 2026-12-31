@@ -1,3 +1,5 @@
+import argparse
+from pathlib import Path
 
 from mido import MidiFile, MidiTrack
 
@@ -25,8 +27,26 @@ def lower_octave(midiFilePath: str, outputFilePath: str):
     new_mid.save(outputFilePath)
 
 
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="将 MIDI 文件中的所有音符降八度后另存")
+    parser.add_argument("input_file", help="输入 MIDI 文件路径")
+    parser.add_argument(
+        "-o",
+        "--output",
+        dest="output_file",
+        help="输出 MIDI 文件路径（默认：<输入文件名>_lowered.mid）",
+    )
+    args = parser.parse_args(argv)
+
+    input_path = Path(args.input_file)
+    if args.output_file:
+        output_path = Path(args.output_file)
+    else:
+        output_path = input_path.with_name(f"{input_path.stem}_lowered.mid")
+
+    lower_octave(str(input_path), str(output_path))
+    print(f"已生成：{output_path}")
+
+
 if __name__ == "__main__":
-    input_file = 'G:/fretDance/asset/midi/Polyphonic_tude_No._6_The_Last_Rose_of_Summer_-_H._W._Ernst.mid'
-    output_file = f'{input_file[:-4]}_lowered.mid'
-    lower_octave(input_file, output_file)
-    print("Done!")
+    main()

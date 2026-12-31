@@ -10,7 +10,7 @@ from src.midi.midiToNote import (
     get_tempo_changes,
     midiToGuitarNotes,
 )
-from src.utils.lower_octave import lower_octave
+from src.utils.lower_octave import lower_octave, main
 
 SUNBURST = "asset/midi/Sunburst.mid"
 
@@ -252,6 +252,19 @@ class TestLowerOctave(unittest.TestCase):
                 msg.note for msg in lowered.tracks[0] if msg.type == "note_on"
             ]
             self.assertEqual(notes, [48])
+
+    def test_cli_uses_default_output_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            input_file = Path(tmp) / "song.mid"
+            mid = MidiFile(ticks_per_beat=480)
+            track = MidiTrack()
+            mid.tracks.append(track)
+            track.append(Message("note_on", note=60, velocity=80, time=0))
+            mid.save(input_file)
+
+            main([str(input_file)])
+
+            self.assertTrue((Path(tmp) / "song_lowered.mid").exists())
 
 
 if __name__ == "__main__":

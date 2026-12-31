@@ -5,6 +5,44 @@ from typing import List
 import json
 
 
+def _merge_left_hand_records(target: dict, source: dict) -> None:
+    """将同一帧的两条左手记录合并为一个和弦手型。"""
+    merged = [dict(finger) for finger in target["leftHand"]]
+    finger_positions = {}
+    for i, finger in enumerate(merged):
+        if finger["fingerIndex"] != -1:
+            finger_positions[finger["fingerIndex"]] = i
+
+    for finger in source["leftHand"]:
+        entry = dict(finger)
+        finger_index = entry["fingerIndex"]
+        if finger_index == -1:
+            # 空弦音符没有手指编号，不同空弦需要全部保留
+            if not any(
+                existing["fingerIndex"] == -1
+                and existing["fingerInfo"] == entry["fingerInfo"]
+                for existing in merged
+            ):
+                merged.append(entry)
+            continue
+
+        press = entry["fingerInfo"].get("press", 0)
+        if finger_index not in finger_positions:
+            finger_positions[finger_index] = len(merged)
+            merged.append(entry)
+        else:
+            existing_pos = finger_positions[finger_index]
+            existing_press = merged[existing_pos]["fingerInfo"].get("press", 0)
+            # 已按弦的手指优先保留；若都处于按弦状态则采用更晚的记录
+            if 0 < press < 5 or not (0 < existing_press < 5):
+                merged[existing_pos] = entry
+
+    target["leftHand"] = merged
+    target["use_barre"] = source["use_barre"]
+    target["hand_position"] = source["hand_position"]
+    target["real_tick"] = source["real_tick"]
+
+
 class HandPoseRecorder():
     """
     a recorder for hand pose. 一个手势记录器，用于记录左手指法
@@ -70,18 +108,19 @@ class HandPoseRecorder():
         # 按 frame 稳定排序，保留同一帧内记录的原始先后顺序
         handsDict.sort(key=lambda x: x["frame"])
 
-        # 同一帧可能对应多个音符（低 FPS 或多轨），不能丢弃；
-        # 将重复帧的后续记录顺延到下一个可用帧，保证帧号严格递增且所有音符都保留。
-        adjusted_count = 0
-        last_frame = None
+        # 低 FPS 下不同音符可能落在同一帧，将它们合并成同一帧的和弦手型
+        merged_hands = []
+        merged_count = 0
         for item in handsDict:
-            if last_frame is not None and item["frame"] <= last_frame:
-                item["frame"] = last_frame + 1
-                adjusted_count += 1
-            last_frame = item["frame"]
+            if merged_hands and merged_hands[-1]["frame"] == item["frame"]:
+                _merge_left_hand_records(merged_hands[-1], item)
+                merged_count += 1
+            else:
+                merged_hands.append(item)
+        handsDict = merged_hands
 
         print(
-            f"帧调整统计: 共 {len(handsDict)} 条记录，顺延重复帧 {adjusted_count} 条")
+            f"同帧音符合并统计: 共 {len(handsDict)} 条记录，合并同帧记录 {merged_count} 条")
 
         with open(jsonFilePath, 'w') as f:
             json.dump(handsDict, f, indent=4)

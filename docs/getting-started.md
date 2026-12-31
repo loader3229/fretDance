@@ -99,4 +99,4 @@ Windows 下也可以直接双击仓库根目录的 `run_gradio.cmd`，脚本会�
 uv run python -m unittest discover -s tests -p "test*.py"
 ```
 
-测试覆盖左手按弦合法性校验、横按多弦拨弦、MIDI 解析与帧换算（含多轨同 tick 合并、tempo 边界、velocity=0）、推弦边界、右手拨法、`--seed` 可复现性、CLI 路径与参数、公共生成管线、记录器帧调整、音名解析，以及 Gradio 参数对齐（共 11 个测试文件；未安装 `ui` 依赖时 Gradio 测试会自动跳过）。CI 会安装 `dev` 依赖后执行 `ruff check .` 与 `pytest -q`。
+测试覆盖左手按弦合法性校验、横按多弦拨弦、MIDI 解析与帧换算（含多轨同 tick 合并、tempo 边界、velocity=0）、推弦边界、右手拨法、`--seed` 可复现性、CLI 路径与参数、公共生成管线、记录器帧调整、音名解析，以及 Gradio 参数对齐（共 11 个测试文件；未安装 `ui` 依赖时 Gradio 测试会自动跳过）。CI 会安装 `ui` 与 `dev` 依赖后执行 `ruff check .` 与 `pytest -q`。
