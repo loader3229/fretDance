@@ -12,11 +12,14 @@ For detailed tutorials and documentation, please visit my Zhihu Column (知乎�
 
 Tutorial in BiliBili: [FretDance Video Tutorial](https://www.bilibili.com/video/BV1jYp8zQEh2/?spm_id_from=333.1387.0.0)
 
-### About Addon
+### Features
 
-The content in the `src/fret_dance_addon` folder is a Blender add-on. To use it, compress the entire folder into a zip file, then locate and install this zip file through Blender's add-on installation interface.
-
-The add-on is designed to assist with the initialization setup process for character models. See the addon manual: [src/fret_dance_addon/readme.md](src/fret_dance_addon/readme.md) and the one-click init guide: [src/fret_dance_addon/one_click_init.md](src/fret_dance_addon/one_click_init.md).
+- **MIDI → animation data**: parses MIDI tracks/channels/tempo changes, merges same-tick notes and pitch-wheel events, and converts ticks to frames at any (fractional) FPS.
+- **Left-hand solver**: enumerates chord positions and fingerings on the fretboard, then keeps the lowest-entropy hand-pose trajectories (top 100 per step) with support for barre chords, open strings, harmonic notes, capo and note offsets.
+- **Right-hand solver**: searches p/i/m/a finger assignments for fingerstyle guitar and bass, or derives pick strokes directly from the left-hand track for electric guitar (`_E` avatars).
+- **Animation data export**: interpolates controller positions per frame using avatar controller data (`asset/controller_infos/*.json`), generates guitar-string vibration data and pitch-wheel keyframes, and writes an `animation_config.json` consumed by the Blender add-on.
+- **Blender add-on**: one-click initialization from 6 guitar anchor points, Set/Load hand states, MMD bone setup (IK/Tar/MCH bones), guitar-binding, and batch keyframe/shape-key writing.
+- **Compatibility**: automatically detects and normalizes several historical avatar JSON layouts and avatar suffixes (`_E` electric guitar, `_B` bass, others classical/fingerstyle).
 
 ### Quick Start (CLI)
 
@@ -31,7 +34,53 @@ uv run FretDanceOpenSource.py generate -a asuka -m lemon -t 1   # generate anima
 
 Key `generate` options: `-t` MIDI tracks, `-c` channel, `--fps` (default 24), `-s` custom string notes, `--capo`, `--note-offset` (semitones applied to all MIDI notes; default 0, -12 = one octave down), `--disable-barre`, `--use-harm-note`, `--seed`. Full parameter reference: [docs/getting-started.md](docs/getting-started.md).
 
-There is also a Gradio web UI (`uv sync --extra ui` then `uv run main.py`, default FPS 30) and an original notebook version (`fretDancer.ipynb`).
+There is also a Gradio web UI (`uv sync --extra ui` then `uv run main.py`, default FPS 30; on Windows you can double-click `run_gradio.cmd`) and an original notebook version (`fretDancer.ipynb`).
+
+### Outputs
+
+All generated files go to `output/` (git-ignored):
+
+| Directory | Files | Content |
+| --- | --- | --- |
+| `output/midi_info/` | `<song>_<track>_notes_map.json`, `_messages.json` | Parsed chord/note sequence and MIDI messages |
+| `output/hand_recorder/` | `<song>_<track>_lefthand_recorder.json`, `_righthand_recorder.json` | Solved hand-pose trajectories (avatar-independent) |
+| `output/hand_animation/` | `<avatar>_<song>_<track>_lefthand_animation.json`, `_righthand_animation.json` | Per-frame controller positions (avatar-dependent) |
+| `output/string_recorder/` | `<song>_<track>_guitar_string_recorder.json` | Per-frame string vibration influence |
+| `output/animation_config/` | `<avatar>_<song>_<track>_animation_config.json` | Absolute paths of the three animation files for the Blender add-on |
+
+### Repository Layout
+
+| Path | Purpose |
+| --- | --- |
+| `FretDancer.py` | Core pipeline shared by CLI and Gradio |
+| `FretDanceOpenSource.py` | CLI entry (`list` / `info` / `generate`) |
+| `main.py` | Gradio web UI entry |
+| `src/midi/` | MIDI parsing, note simplification, tick→frame conversion |
+| `src/guitar/` | Note, string, guitar and harmonic models |
+| `src/hand/` | Left/right-hand solvers and per-frame right-hand positioning |
+| `src/HandPoseRecorder.py` | Hand-pose recorders, top-N pool, same-frame merging |
+| `src/animate/` | Recorder data → per-frame animation JSON |
+| `src/utils/` | Paths, avatar data compatibility layer, interpolation/geometry helpers, `lower_octave.py` |
+| `src/fret_dance_addon/` | Blender add-on (see its `readme.md` / `one_click_init.md`) |
+| `tests/` | Unit tests (12 files) |
+| `docs/` | [Architecture](docs/architecture.md) and [Getting Started](docs/getting-started.md) (Chinese: [architecture.zh-CN.md](docs/architecture.zh-CN.md), [getting-started.zh-CN.md](docs/getting-started.zh-CN.md)) |
+
+### About Addon
+
+The content in the `src/fret_dance_addon` folder is a Blender add-on. To use it, compress the entire folder into a zip file, then locate and install this zip file through Blender's add-on installation interface.
+
+The add-on is designed to assist with the initialization setup process for character models. See the addon manual: [src/fret_dance_addon/readme.md](src/fret_dance_addon/readme.md) and the one-click init guide: [src/fret_dance_addon/one_click_init.md](src/fret_dance_addon/one_click_init.md).
+
+### Testing & CI
+
+```bash
+uv sync --extra dev
+uv run python -m unittest discover -s tests -p "test*.py"
+uv run pytest -q
+uv run ruff check .
+```
+
+CI installs the `ui` and `dev` extras on Python 3.10–3.12 and runs `ruff check .` plus `pytest -q`.
 
 ### Note to English Readers:
 
