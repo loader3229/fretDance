@@ -32,6 +32,11 @@ dev = [
 [tool.setuptools.packages.find]
 include = ["src*"]
 
+[tool.pytest.ini_options]
+# 根目录脚本（FretDancer.py / FretDanceOpenSource.py / main.py）未作为包安装，
+# 让 pytest 把仓库根目录加入 sys.path，测试中才能直接导入它们。
+pythonpath = ["."]
+
 [tool.ruff]
 # A relaxed line length keeps the many existing long lines from blocking CI;
 # tighten this together with later cleanup passes.
