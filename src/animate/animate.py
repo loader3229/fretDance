@@ -625,7 +625,10 @@ def ElectronicRightHand2Animation(avatar: str, right_hand_recorder_file: str, ri
         for i in range(len(handDicts)):
             data = handDicts[i]
             frame = data['frame']
-            strings = data["strings"]
+            strings = data.get("strings", [])
+            # 空弦列表记录（如没有可拨弦的推弦/休止）直接跳过，避免 min/max 报错
+            if not strings:
+                continue
             isArpeggio = True if len(strings) > 3 else False
             min_string = min(strings)
             max_string = max(strings)

@@ -261,6 +261,18 @@ def generateRightHandRecorder(item, rightHandRecordPool, current_recorder_num, p
             rightHandRecordPool.insert_new_hand_pose_recorder(
                 newRecorder, insert_index)
 
+    # 如果无法生成合法的右手拨法，沿用上一次手型，避免记录池为空
+    if len(rightHandRecordPool.curHandPoseRecordPool) == 0 and rightHandRecordPool.preHandPoseRecordPool:
+        print(f"当前要拨动的弦是{touchedStrings}，没有找到合法右手拨法，沿用上一次手型。")
+        default_hand = rightHandRecordPool.preHandPoseRecordPool[-1].currentHandPose()
+        for hand_recorder in rightHandRecordPool.preHandPoseRecordPool:
+            newRecorder = RightHandRecorder()
+            newRecorder.handPoseList = hand_recorder.handPoseList + [default_hand]
+            newRecorder.currentEntropy = hand_recorder.currentEntropy
+            newRecorder.entropys = hand_recorder.entropys + [hand_recorder.currentEntropy]
+            newRecorder.real_ticks = hand_recorder.real_ticks + [real_tick]
+            rightHandRecordPool.insert_new_hand_pose_recorder(newRecorder, 0)
+
     previous_recorder_num = current_recorder_num
     current_recorder_num = len(
         rightHandRecordPool.curHandPoseRecordPool)
@@ -480,6 +492,8 @@ def run_generation_pipeline(
         update_right_hand_recorder_pool(
             left_hand_recorder_file, rightHandRecordPool, current_recorder_num, previous_recorder_num, max_string_index)
 
+        if not rightHandRecordPool.curHandPoseRecordPool:
+            raise RuntimeError("右手记录池为空，无法生成右手动画")
         bestHandPoseRecord = rightHandRecordPool.curHandPoseRecordPool[0]
         bestEntropy = bestHandPoseRecord.currentEntropy
         print(f"最小消耗熵为：{bestEntropy}")

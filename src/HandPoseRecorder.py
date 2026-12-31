@@ -67,30 +67,24 @@ class HandPoseRecorder():
                 "hand_position": leftHand.handPosition
             })
 
-        # 统计去重前的数量
-        original_count = len(handsDict)
+        # 按 frame 稳定排序，保留同一帧内记录的原始先后顺序
+        handsDict.sort(key=lambda x: x["frame"])
 
-        # 根据frame去重，保留每个frame第一次出现的记录
-        unique_hands_dict = []
-        seen_frames = set()
+        # 同一帧可能对应多个音符（低 FPS 或多轨），不能丢弃；
+        # 将重复帧的后续记录顺延到下一个可用帧，保证帧号严格递增且所有音符都保留。
+        adjusted_count = 0
+        last_frame = None
         for item in handsDict:
-            if item["frame"] not in seen_frames:
-                seen_frames.add(item["frame"])
-                unique_hands_dict.append(item)
+            if last_frame is not None and item["frame"] <= last_frame:
+                item["frame"] = last_frame + 1
+                adjusted_count += 1
+            last_frame = item["frame"]
 
-        # 统计去重后的数量和去重数量
-        unique_count = len(unique_hands_dict)
-        duplicates_removed = original_count - unique_count
-
-        # 根据frame排序
-        unique_hands_dict.sort(key=lambda x: x["frame"])
-
-        # 输出去重统计信息
         print(
-            f"去重统计: 原始记录 {original_count} 条，去重后 {unique_count} 条，删除重复记录 {duplicates_removed} 条")
+            f"帧调整统计: 共 {len(handsDict)} 条记录，顺延重复帧 {adjusted_count} 条")
 
         with open(jsonFilePath, 'w') as f:
-            json.dump(unique_hands_dict, f, indent=4)
+            json.dump(handsDict, f, indent=4)
 
 
 class RightHandRecorder():

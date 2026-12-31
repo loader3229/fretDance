@@ -61,21 +61,33 @@ def check_and_exec(avatar, midiFilePath, track_numbers, channel_number, FPS, gui
 
 
 # 获取指定路径下的所有 JSON 和 MIDI 文件
-def refresh_asset_files():
-    global json_files, midi_files
+def load_asset_files():
     json_files = sorted(
         f.stem for f in CONTROLLER_INFO_DIR.glob("*.json")
     ) if CONTROLLER_INFO_DIR.is_dir() else []
     midi_files = sorted(
         f.stem for f in MIDI_DIR.glob("*.mid")
     ) if MIDI_DIR.is_dir() else []
+    return json_files, midi_files
 
 
-refresh_asset_files()
+def refresh_asset_files(current_midi, current_avatar):
+    """手动刷新 MIDI 与角色下拉列表，保留当前已选值"""
+    global json_files, midi_files
+    json_files, midi_files = load_asset_files()
+    return (
+        gr.update(choices=midi_files, value=current_midi),
+        gr.update(choices=json_files, value=current_avatar),
+    )
+
+
+json_files, midi_files = load_asset_files()
 
 with gr.Blocks() as demo:
     with gr.Row() as avatar_selection_container:
         with gr.Column():
+            refresh_assets_button = gr.Button(
+                "refresh assets 刷新 MIDI 和角色列表")
             midi_dropdown = gr.Dropdown(
                 midi_files,
                 allow_custom_value=True,
@@ -138,6 +150,12 @@ with gr.Blocks() as demo:
             custom_string_notes_textbox, note_offset_number, capo_number,
             seed_number, disable_barre_checkbox, use_harm_note_checkbox],
             outputs=[output_textbox])
+
+        refresh_assets_button.click(
+            fn=refresh_asset_files,
+            inputs=[midi_dropdown, avatar_dropdown],
+            outputs=[midi_dropdown, avatar_dropdown],
+        )
 
 
 if __name__ == "__main__":
