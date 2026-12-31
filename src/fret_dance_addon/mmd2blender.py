@@ -290,12 +290,14 @@ def move_obj_to_bone_position(armature, bone_name, obj_name):
         print(f"未找到骨骼 {bone_name}")
         return
 
-    # 获取骨骼的坐标
+    # 获取骨骼的坐标（bone.tail/bone.matrix 均在骨架局部空间，需再乘骨架物体的世界矩阵）
     bone_matrix = Matrix.Translation(bone_tail)
     # 应用骨骼的旋转矩阵
     bone_matrix = bone_matrix @ bone_rotation.to_4x4()
 
-    obj.matrix_world = bone_matrix
+    obj.matrix_world = armature.matrix_world @ bone_matrix
+    # 刷新依赖图，确保后续挂在该物体/骨骼父级下的对象读到的是最新世界矩阵
+    bpy.context.view_layer.update()
 
 
 def move_objs_to_bones(armature):
@@ -537,14 +539,24 @@ def set_parents():
     for suffix in ["L", "R"]:
         rotation_controller_name = f'H_rotation_{suffix}'
         hand_controller_name = f'H_{suffix}'
-        rotation_controller = bpy.data.objects[rotation_controller_name]
-        hand_controller = bpy.data.objects[hand_controller_name]
-        if rotation_controller and hand_controller:
-            rotation_controller.parent = hand_controller
-            rotation_controller.location = (0, 0, 0)
-            print(f"已设置 {rotation_controller_name} 的父对象为 {hand_controller_name}")
-        else:
+        rotation_controller = bpy.data.objects.get(rotation_controller_name)
+        hand_controller = bpy.data.objects.get(hand_controller_name)
+        if not rotation_controller or not hand_controller:
             print(f"未找到对象 {rotation_controller_name} 或 {hand_controller_name}")
+            continue
+        if rotation_controller.parent == hand_controller and rotation_controller.parent_type == 'OBJECT':
+            print(f"{rotation_controller_name} 已经以 {hand_controller_name} 为父对象，无需重复挂接")
+            continue
+        # 先快照世界矩阵再挂父级，保持世界变换不变（parent inverse 保持单位阵）
+        matrix_world = rotation_controller.matrix_world.copy()
+        rotation_controller.parent = hand_controller
+        rotation_controller.parent_type = 'OBJECT'
+        rotation_controller.parent_bone = ''
+        rotation_controller.matrix_parent_inverse = Matrix.Identity(4)
+        bpy.context.view_layer.update()
+        rotation_controller.matrix_world = matrix_world
+        bpy.context.view_layer.update()
+        print(f"已设置 {rotation_controller_name} 的父对象为 {hand_controller_name}")
 
 
 def mmd2blender():

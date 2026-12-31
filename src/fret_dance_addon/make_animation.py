@@ -1,6 +1,10 @@
 import bpy  # type: ignore
 import json
+import re
 import mathutils
+
+# 弦动画形态键命名：s{弦序号}fret{品数}，品数不限（不要求必须有 fret20）
+STRING_SHAPE_KEY_PATTERN = re.compile(r'^s(\d+)fret\d+$')
 
 
 def collect_collection_objects(col, exclude_names, object_names):
@@ -374,11 +378,29 @@ def animate_string(string_recorder: str):
     }
 
 
+def find_string_objects():
+    """
+    查找场景中带有弦动画形态键（s{弦序号}fret{品数}）的物体列表。
+    按正则匹配形态键名，不要求形态键必须是 s{i}fret20，
+    最大品不是 20（或缺少 fret20）的弦模型也能正确识别。
+
+    Returns:
+        list: 带有弦动画形态键的物体列表
+    """
+    objects_with_shape_keys = []
+    for obj in bpy.data.objects:
+        # 检查物体是否有shape keys
+        if obj.data and hasattr(obj.data, 'shape_keys') and obj.data.shape_keys:
+            if any(STRING_SHAPE_KEY_PATTERN.match(key_name)
+                   for key_name in obj.data.shape_keys.key_blocks.keys()):
+                objects_with_shape_keys.append(obj)
+    return objects_with_shape_keys
+
+
 def clear_string_animation():
     """
-    查找场景中带有特定shape key的物体列表，并清理这些物体上所有shape key的关键帧。
-    这些shape key名字是`s0fret20`,`s1fret20`,`s2fret20`...，s后面的数字一直增加，
-    直到找不到为止。找到后清理这些物体上所有shape key的关键帧。
+    查找场景中带有弦动画形态键（s{弦序号}fret{品数}，品数不限）的物体列表，
+    并清理这些物体上所有shape key的关键帧及 is_vib 属性动画。
 
     Returns:
         list[str]: 包含目标shape key的物体名称列表
@@ -386,50 +408,26 @@ def clear_string_animation():
     Raises:
         RuntimeError: 如果找不到任何带有目标shape key的物体
     """
-    # 存储找到的物体名称
-    objects_with_shape_keys = set()  # 使用集合自动去重
-
-    # 从0开始递增查找
-    index = 0
-    while True:
-        shape_key_name = f"s{index}fret20"
-        found = False
-
-        # 遍历场景中的所有物体
-        for obj in bpy.data.objects:
-            # 检查物体是否有shape keys
-            if obj.data and hasattr(obj.data, 'shape_keys') and obj.data.shape_keys:
-                # 检查shape key是否存在
-                if shape_key_name in obj.data.shape_keys.key_blocks:
-                    objects_with_shape_keys.add(obj.name)
-                    found = True
-
-        # 如果没找到当前索引的shape key，则停止查找
-        if not found:
-            break
-
-        index += 1
+    objects_with_shape_keys = find_string_objects()
 
     # 清除找到的物体上所有shape key的动画
-    for obj_name in objects_with_shape_keys:
-        obj = bpy.data.objects.get(obj_name)
-        if obj and obj.data and hasattr(obj.data, 'shape_keys') and obj.data.shape_keys:
-            # 首先归零所有shape key的值
-            for shape_key_block in obj.data.shape_keys.key_blocks:
-                shape_key_block.value = 0.0
+    for obj in objects_with_shape_keys:
+        # 首先归零所有shape key的值
+        for shape_key_block in obj.data.shape_keys.key_blocks:
+            shape_key_block.value = 0.0
 
-            # 清除所有shape key动画数据
-            if obj.data.shape_keys.animation_data:
-                if obj.data.shape_keys.animation_data.action:
-                    # 清除所有fcurve上的关键帧
-                    for fcurve in obj.data.shape_keys.animation_data.action.fcurves:
-                        fcurve.keyframe_points.clear()
+        # 清除所有shape key动画数据
+        if obj.data.shape_keys.animation_data:
+            if obj.data.shape_keys.animation_data.action:
+                # 清除所有fcurve上的关键帧
+                for fcurve in obj.data.shape_keys.animation_data.action.fcurves:
+                    fcurve.keyframe_points.clear()
 
-                # 清除形态键动画数据
-                obj.data.shape_keys.animation_data_clear()
+            # 清除形态键动画数据
+            obj.data.shape_keys.animation_data_clear()
 
         # 处理 is_vib 自定义属性动画
-        if obj and "is_vib" in obj:
+        if "is_vib" in obj:
             obj["is_vib"] = 0.0
             if obj.animation_data and obj.animation_data.action:
                 fcurves_to_remove = []
@@ -447,7 +445,7 @@ def clear_string_animation():
     if not objects_with_shape_keys:
         raise RuntimeError("找不到带有弦动画的物体")
 
-    return list(objects_with_shape_keys)
+    return [obj.name for obj in objects_with_shape_keys]
 
 
 if __name__ == "__main__":
