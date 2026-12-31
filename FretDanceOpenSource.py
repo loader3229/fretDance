@@ -3,40 +3,20 @@
 import argparse
 import json
 
-import numpy as np
-
-from src.HandPoseRecorder import HandPoseRecordPool, HandPoseRecorder, RightHandRecorder
-from src.guitar.Guitar import Guitar
-from src.guitar.GuitarString import createGuitarStrings
-from src.hand.LeftFinger import LeftFinger
-from src.hand.LeftHand import LeftHand
-from src.hand.RightHand import RightHand
-from src.midi.midiToNote import calculate_frame, export_midi_info, get_tempo_changes, midiToGuitarNotes
-from src.animate.animate import (ElectronicRightHand2Animation, addPitchwheel,
-                                 animated_guitar_string, leftHand2Animation,
-                                 rightHand2Animation)
+from src.midi.midiToNote import export_midi_info, get_tempo_changes
 from src.utils.paths import (
     CONTROLLER_INFO_DIR,
     MIDI_DIR,
-    OUTPUT_ANIMATION_CONFIG_DIR,
     OUTPUT_DIR,
-    OUTPUT_HAND_ANIMATION_DIR,
-    OUTPUT_HAND_RECORDER_DIR,
-    OUTPUT_MIDI_INFO_DIR,
-    OUTPUT_STRING_RECORDER_DIR,
     controller_info_path,
-    ensure_output_dirs,
 )
 from FretDancer import (
     GUITAR_TYPE_OPTIONS,
-    leftHand2ElectronicRightHand,
-    list_track_note_counts,
     parse_fps,
     parse_string_notes,
     parse_tracks,
     resolve_midi_path,
-    update_recorder_pool,
-    update_right_hand_recorder_pool,
+    run_generation_pipeline,
 )
 
 VERSION = "2609"
@@ -91,8 +71,7 @@ def cmd_info(args):
 
 
 def cmd_generate(args):
-    """执行完整的动画生成流水线（对应 ipynb 的九个步骤）"""
-    # ---------- 前置检查 ----------
+    """执行完整的动画生成流水线（CLI 参数解析与输出封装）"""
     avatar = args.avatar
     if not controller_info_path(avatar).is_file():
         print(f"错误：找不到角色配置文件 {controller_info_path(avatar)}\n")
@@ -100,7 +79,6 @@ def cmd_generate(args):
         return
 
     midi_path = resolve_midi_path(args.midi)
-
     if args.string_notes:
         guitar_string_notes = parse_string_notes(args.string_notes)
     elif avatar.endswith("_B"):
@@ -108,199 +86,31 @@ def cmd_generate(args):
     else:
         guitar_string_notes = GUITAR_TYPE_OPTIONS["guitar"]
 
-    track_number = parse_tracks(args.tracks)
-
-    FPS = parse_fps(args.fps)
-    channel_number = args.channel
-    octave_down_checkbox = args.octave_down
-    capo_number = args.capo
-    disable_barre = args.disable_barre
-    use_harm_note = args.use_harm_note
-    if args.seed is not None:
-        # 旧版右手定位方法使用全局 np.random，这里一并固定种子
-        np.random.seed(args.seed)
-
-    ensure_output_dirs()
-
-    # ---------- 第一步：解析 MIDI ----------
-    filename = midi_path.stem
-    track_number_string = "_".join([str(i) for i in track_number])
-    notes_map_file = OUTPUT_MIDI_INFO_DIR / f"{filename}_{track_number_string}_notes_map.json"
-    messages_file = OUTPUT_MIDI_INFO_DIR / f"{filename}_{track_number_string}_messages.json"
-    left_hand_recorder_file = OUTPUT_HAND_RECORDER_DIR / f"{filename}_{track_number_string}_lefthand_recorder.json"
-    left_hand_animation_file = OUTPUT_HAND_ANIMATION_DIR / f"{avatar}_{filename}_{track_number_string}_lefthand_animation.json"
-    right_hand_recorder_file = OUTPUT_HAND_RECORDER_DIR / f"{filename}_{track_number_string}_righthand_recorder.json"
-    right_hand_animation_file = OUTPUT_HAND_ANIMATION_DIR / f"{avatar}_{filename}_{track_number_string}_righthand_animation.json"
-    guitar_string_recorder_file = OUTPUT_STRING_RECORDER_DIR / f"{filename}_{track_number_string}_guitar_string_recorder.json"
-    animation_config_file = OUTPUT_ANIMATION_CONFIG_DIR / f"{avatar}_{filename}_{track_number_string}_animation_config.json"
-
-    print("文件路径已初始化:")
-    print(f"  音符映射文件: {notes_map_file}")
-    print(f"  消息文件: {messages_file}")
-    print(f"  左手记录文件: {left_hand_recorder_file}")
-    print(f"  左手动画文件: {left_hand_animation_file}")
-    print(f"  右手记录文件: {right_hand_recorder_file}")
-    print(f"  右手动画文件: {right_hand_animation_file}")
-    print(f"  吉他弦动画文件: {guitar_string_recorder_file}")
-
-    tempo_changes, ticks_per_beat = get_tempo_changes(midi_path)
-    notes_map, pitch_wheel_map, messages = midiToGuitarNotes(
-        midi_path, useTracks=track_number, useChannel=channel_number,
-        octave_down_checkbox=octave_down_checkbox, capo_number=capo_number)
-
-    if not notes_map:
-        print(f"错误：所选轨道 {track_number}（通道 {channel_number}）中没有解析到任何音符。\n")
-        print("所有轨道的名称和音符数如下：")
-        for index, name, note_count in list_track_note_counts(midi_path):
-            display_name = name if name else "(无名称)"
-            print(f"  轨道 {index}: {display_name} —— {note_count} 个音符")
-        print("\n请使用 -t/--tracks 指定包含音符的轨道，例如 -t 1。")
-        return
-
-    with open(notes_map_file, "w") as f:
-        json.dump(notes_map, f, indent=4)
-    with open(messages_file, "w") as f:
-        json.dump(messages, f, indent=4)
-
-    if midi_path.resolve().parent == MIDI_DIR.resolve():
-        print(export_midi_info(filename))
-
-    print("全曲的速度变化是:")
-    for track, tempo, tick in tempo_changes:
-        print(f"在{track}轨，tick为{tick}时，速度变为{tempo}")
-    print(f"\n全曲的每拍tick数是:{ticks_per_beat}\n")
-
-    # 计算总时长
-    total_tick = notes_map[-1]["real_tick"]
-    total_frame = calculate_frame(tempo_changes, ticks_per_beat, FPS, total_tick)
-    total_time = total_frame / FPS
-    print(f"如果以{FPS}的fps做成动画，一共是{total_tick} ticks, 合计{total_frame}帧, 约{total_time}秒")
-
-    # ---------- 第二步：初始化吉他和左手 ----------
-    guitar_string_list = createGuitarStrings(guitar_string_notes)
-    max_string_index = len(guitar_string_list) - 1
-
-    for i, string in enumerate(guitar_string_list):
-        print(f"弦{i}的音符范围是: {string.getBaseNote()} ~ {string.getBaseNote() + 12}")
-
-    guitar = Guitar(guitar_string_list, use_harm_note)
-
-    leftFingers = [
-        LeftFinger(1, guitar_string_list[1], 5),
-        LeftFinger(2, guitar_string_list[1], 6),
-        LeftFinger(3, guitar_string_list[1], 7),
-        LeftFinger(4, guitar_string_list[1], 8)
-    ]
-    initLeftHand = LeftHand(leftFingers)
-
-    handPoseRecord = HandPoseRecorder()
-    handPoseRecord.addHandPose(initLeftHand, 0, 0)
-
-    handPoseRecordPool = HandPoseRecordPool(100)
-    handPoseRecordPool.insert_new_hand_pose_recorder(handPoseRecord, 0)
-
-    print("吉他和左手初始化完成")
-    print(f"最大弦索引: {max_string_index}")
-    print(f"初始手指位置: {[f'手指{f._fingerIndex}在{f.stringIndex}弦{f.fret}品' for f in leftFingers]}")
-
-    # ---------- 第三步：生成左手按弦数据 ----------
-    current_recoreder_num = 0
-    previous_recoreder_num = 0
-    total_steps = len(notes_map)
-
-    print("开始生成左手按弦数据")
-    update_recorder_pool(total_steps, guitar, handPoseRecordPool, notes_map,
-                         current_recoreder_num, previous_recoreder_num,
-                         seed=args.seed)
-
-    bestHandPoseRecord = handPoseRecordPool.curHandPoseRecordPool[0]
-    bestEntropy = bestHandPoseRecord.currentEntropy
-    print(f"最小消耗熵为：{bestEntropy}")
-    bestHandPoseRecord.save(left_hand_recorder_file, tempo_changes, ticks_per_beat, FPS)
-    print(f"总音符数应该为{total_steps}")
-    print(f"实际输出音符数为{len(bestHandPoseRecord.handPoseList)}")
-
-    # ---------- 第四步：处理推弦动作 ----------
-    if len(pitch_wheel_map) > 0:
-        print("检测到推弦动作，正在处理...")
-        for item in pitch_wheel_map:
-            frame = calculate_frame(tempo_changes, ticks_per_beat, FPS, item["real_tick"])
-            item["frame"] = frame
-        addPitchwheel(left_hand_recorder_file, pitch_wheel_map)
-        print(f"已处理{len(pitch_wheel_map)}个推弦动作")
-    else:
-        print("未检测到推弦动作")
-
-    # ---------- 第五步：生成左手动画数据 ----------
-    print("正在生成左手动画数据...")
-    leftHand2Animation(avatar, left_hand_recorder_file,
-                       left_hand_animation_file, FPS, max_string_index,
-                       disable_barre=disable_barre, seed=args.seed)
-    print("左手动画数据生成完成")
-
-    # ---------- 第六、七步：生成右手演奏数据 ----------
-    print("开始生成右手演奏数据")
-    if avatar.endswith("_E"):
-        print("检测到电吉他角色，使用电吉他右手处理...")
-        leftHand2ElectronicRightHand(left_hand_recorder_file, right_hand_recorder_file)
-        ElectronicRightHand2Animation(avatar, right_hand_recorder_file,
-                                      right_hand_animation_file, FPS, max_string_index)
-        print("电吉他右手动画数据生成完成")
-    else:
-        is_playing_bass = max_string_index < 5
-        print("使用古典吉他/finger bass右手处理...")
-        initRightHand = RightHand(
-            usedFingers=[], rightFingerPositions=[max_string_index, 2, 1, 0],
-            preUsedFingers=[], is_playing_bass=is_playing_bass)
-
-        initRightHandRecorder = RightHandRecorder()
-        initRightHandRecorder.addHandPose(initRightHand, 0, 0)
-
-        rightHandRecordPool = HandPoseRecordPool(100)
-        rightHandRecordPool.insert_new_hand_pose_recorder(initRightHandRecorder, 0)
-
-        current_recoreder_num = 0
-        previous_recoreder_num = current_recoreder_num
-
-        update_right_hand_recorder_pool(
-            left_hand_recorder_file, rightHandRecordPool,
-            current_recoreder_num, previous_recoreder_num, max_string_index)
-
-        bestHandPoseRecord = rightHandRecordPool.curHandPoseRecordPool[0]
-        bestEntropy = bestHandPoseRecord.currentEntropy
-        print(f"最小消耗熵为：{bestEntropy}")
-        bestHandPoseRecord.save(right_hand_recorder_file, tempo_changes, ticks_per_beat, FPS)
-
-        print("正在生成古典吉他右手动画数据...")
-        rightHand2Animation(avatar, right_hand_recorder_file,
-                            right_hand_animation_file, FPS, max_string_index)
-        print("古典吉他右手动画数据生成完成")
-
-    # ---------- 第八步：生成吉他弦动画数据 ----------
-    print("开始生成吉他弦动画数据...")
-    animated_guitar_string(left_hand_recorder_file, guitar_string_recorder_file, FPS)
-    print("吉他弦动画数据生成完成")
-
-    # ---------- 第九步：输出结果与 Blender 插件动画配置 ----------
-    animation_config = {
-        "guitar_string_recorder_file": str(guitar_string_recorder_file),
-        "left_hand_animation_file": str(left_hand_animation_file),
-        "right_hand_animation_file": str(right_hand_animation_file),
-    }
-    with open(animation_config_file, "w") as f:
-        json.dump(animation_config, f, indent=4)
+    result = run_generation_pipeline(
+        avatar=avatar,
+        midiFilePath=midi_path,
+        track_number=parse_tracks(args.tracks),
+        channel_number=args.channel,
+        FPS=parse_fps(args.fps),
+        guitar_string_notes=guitar_string_notes,
+        octave_down_checkbox=args.octave_down,
+        capo_number=args.capo,
+        seed=args.seed,
+        disable_barre=args.disable_barre,
+        use_harm_note=args.use_harm_note,
+    )
 
     print(f'''全部执行完毕:
 recorder文件被保存到了:
-  - {left_hand_recorder_file}
-  - {right_hand_recorder_file}
+  - {result["left_hand_recorder_file"]}
+  - {result["right_hand_recorder_file"]}
 动画文件被保存到了:
-  - {left_hand_animation_file}
-  - {right_hand_animation_file}
+  - {result["left_hand_animation_file"]}
+  - {result["right_hand_animation_file"]}
 吉他弦动画文件被保存到了:
-  - {guitar_string_recorder_file}
+  - {result["guitar_string_recorder_file"]}
 Blender 插件动画配置文件（在插件"生成动画"中选择此文件即可一键生成全部动画）:
-  - {animation_config_file}''')
+  - {result["animation_config_file"]}''')
 
 
 def main():
@@ -345,14 +155,17 @@ def main():
 
     args = parser.parse_args()
 
-    if args.command == "list":
-        list_avatars()
-    elif args.command == "info":
-        cmd_info(args)
-    elif args.command == "generate":
-        cmd_generate(args)
-    else:
-        parser.print_help()
+    try:
+        if args.command == "list":
+            list_avatars()
+        elif args.command == "info":
+            cmd_info(args)
+        elif args.command == "generate":
+            cmd_generate(args)
+        else:
+            parser.print_help()
+    except (ValueError, FileNotFoundError) as exc:
+        print(f"错误：{exc}")
 
 
 if __name__ == "__main__":

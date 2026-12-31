@@ -1,8 +1,13 @@
+import tempfile
 import unittest
+from pathlib import Path
+
+from mido import Message, MetaMessage, MidiFile, MidiTrack
 
 from src.midi.midiToNote import (
     calculate_frame,
     compressNotes,
+    get_tempo_changes,
     midiToGuitarNotes,
 )
 
@@ -46,6 +51,53 @@ class TestCalculateFrame(unittest.TestCase):
         self.assertEqual(frames, 0)
         self.assertIsInstance(frames, int)
 
+    def test_empty_tempo_changes_raises(self):
+        with self.assertRaisesRegex(ValueError, "MIDI没有速度信息"):
+            calculate_frame([], 480, 30, 480)
+
+
+class TestGetTempoChanges(unittest.TestCase):
+    def test_no_tempo_event_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            midi_file = Path(tmp) / "no_tempo.mid"
+            mid = MidiFile(ticks_per_beat=480)
+            track = MidiTrack()
+            mid.tracks.append(track)
+            track.append(Message("note_on", note=60, velocity=80, time=0))
+            track.append(Message("note_off", note=60, velocity=0, time=480))
+            mid.save(midi_file)
+            with self.assertRaisesRegex(ValueError, "MIDI没有速度信息"):
+                get_tempo_changes(str(midi_file))
+
+    def test_first_tempo_after_tick_zero_is_treated_as_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            midi_file = Path(tmp) / "late_tempo.mid"
+            mid = MidiFile(ticks_per_beat=480)
+            track = MidiTrack()
+            mid.tracks.append(track)
+            track.append(Message("note_on", note=60, velocity=80, time=0))
+            track.append(MetaMessage("set_tempo", tempo=500000, time=480))
+            mid.save(midi_file)
+            tempo_changes, _ = get_tempo_changes(str(midi_file))
+            self.assertEqual(tempo_changes, [(0, 500000, 0)])
+
+    def test_multiple_tempos_sorted_by_tick_across_tracks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            midi_file = Path(tmp) / "multi_tempo.mid"
+            mid = MidiFile(ticks_per_beat=480)
+            track0 = MidiTrack()
+            track1 = MidiTrack()
+            mid.tracks.append(track0)
+            mid.tracks.append(track1)
+            track0.append(MetaMessage("set_tempo", tempo=600000, time=960))
+            track1.append(MetaMessage("set_tempo", tempo=500000, time=480))
+            mid.save(midi_file)
+            tempo_changes, _ = get_tempo_changes(str(midi_file))
+            self.assertEqual(tempo_changes, [
+                (1, 500000, 0),
+                (0, 600000, 960),
+            ])
+
 
 class TestMidiToGuitarNotes(unittest.TestCase):
     def test_extracts_notes_from_track_1(self):
@@ -80,6 +132,27 @@ class TestMidiToGuitarNotes(unittest.TestCase):
         _, _, messages = midiToGuitarNotes(
             SUNBURST, useTracks=[1], useChannel=-1)
         self.assertGreater(len(messages), 0)
+
+    def test_note_on_velocity_zero_is_not_a_note(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            midi_file = Path(tmp) / "zero_velocity.mid"
+            mid = MidiFile(ticks_per_beat=480)
+            track = MidiTrack()
+            mid.tracks.append(track)
+            track.append(MetaMessage("set_tempo", tempo=500000, time=0))
+            track.append(Message("note_on", note=60, velocity=80, time=0))
+            # velocity=0 的 note_on 等价于 note_off，不能作为新音符
+            track.append(Message("note_on", note=64, velocity=0, time=480))
+            track.append(Message("note_on", note=67, velocity=80, time=480))
+            track.append(Message("note_on", note=67, velocity=0, time=480))
+            mid.save(midi_file)
+
+            notes_map, _, _ = midiToGuitarNotes(
+                str(midi_file), useTracks=[0], useChannel=-1)
+
+        self.assertEqual(len(notes_map), 2)
+        self.assertEqual(notes_map[0]["notes"], [60])
+        self.assertEqual(notes_map[1]["notes"], [67])
 
 
 if __name__ == "__main__":

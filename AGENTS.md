@@ -24,7 +24,7 @@ uv run main.py                                   # Gradio 界面
 uv run python -m unittest discover -s tests -p "test*.py"   # 运行全部测试
 ```
 
-`generate` 默认 FPS=24；Gradio 界面默认 FPS=30。两处默认值不同是有意为之，改其中一处需检查另一处的文档。Gradio 界面与 CLI 共用 `FretDancer.main()`，参数（含禁用横按、启用泛音、随机种子等）已对齐。
+`generate` 默认 FPS=24；Gradio 界面默认 FPS=30。两处默认值不同是有意为之，改其中一处需检查另一处的文档。Gradio 与 CLI 共用 `FretDancer.run_generation_pipeline()`（Gradio 经 `FretDancer.main()` 封装），参数（含禁用横按、启用泛音、随机种子等）已对齐。
 
 ## 目录约定
 
@@ -40,7 +40,7 @@ uv run python -m unittest discover -s tests -p "test*.py"   # 运行全部测试
 2. **弦音高表示**：如 `"e, b, G, D, A, E1"`，从高音弦到低音弦；大小写与数字后缀表示八度，解析见 `FretDanceOpenSource.py` 的 `parse_string_notes`。
 3. **依赖以 pyproject.toml 为准**（uv.lock 同步）；`requirements.txt` 是旧版 pinned 清单，仅老用户使用，新增依赖不加进去。
 4. 代码注释、日志、CLI 输出均为中文（部分双语），保持风格一致。
-5. 输出文件名格式固定为 `{midi名}_{轨道号}_{用途}.json`（动画文件带 `{角色}_` 前缀）；路径常量集中在 `src/utils/paths.py`，文件命名与拼接逻辑在 `FretDancer.py` 的 `main()` 与 `FretDanceOpenSource.py` 的 `cmd_generate()`，改动需两处同步。
+5. 输出文件名格式固定为 `{midi名}_{轨道号}_{用途}.json`（动画文件带 `{角色}_` 前缀）；路径常量集中在 `src/utils/paths.py`，输出文件命名与拼接逻辑统一在 `FretDancer.py` 的 `run_generation_pipeline()`（CLI 与 Gradio 共用）。
 
 ## 深入文档
 

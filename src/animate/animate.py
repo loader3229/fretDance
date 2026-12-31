@@ -312,30 +312,59 @@ def create_rest_state(beat_state, press_distance, finger_index_set_need_to_chang
 def addPitchwheel(left_hand_recorder_file: str, pitch_wheel_map: list):
     with open(left_hand_recorder_file, "r") as f:
         data = json.load(f)
-        total_itmes = len(data)
 
-        new_data = []
+    if not data:
+        return
 
-        for i in range(total_itmes):
-            new_item = data[i]
-            new_item['pitchwheel'] = 0
-            new_data.append(new_item)
+    for item in data:
+        item['pitchwheel'] = 0
 
-            if i != total_itmes - 1:
-                recorder_tick = data[i]["real_tick"]
-                next_tick = data[i + 1]["real_tick"]
+    # 同一 tick 的多个推弦事件只保留最后一个，并按 tick 排序
+    events_by_tick = {}
+    for pitch_wheel_item in sorted(pitch_wheel_map, key=lambda item: item['real_tick']):
+        events_by_tick[pitch_wheel_item['real_tick']] = pitch_wheel_item
+    events = [events_by_tick[tick] for tick in sorted(events_by_tick)]
 
-                for pitch_wheel_item in pitch_wheel_map:
-                    tick = pitch_wheel_item['real_tick']
-                    if recorder_tick <= tick <= next_tick:
-                        insert_item = new_item.copy()
-                        insert_item['real_tick'] = tick
-                        insert_item['frame'] = pitch_wheel_item['frame']
-                        insert_item['pitchwheel'] = pitch_wheel_item['pitchwheel']
-                        new_data.append(insert_item)
+    def make_insert_item(base_item, event):
+        insert_item = base_item.copy()
+        insert_item['real_tick'] = event['real_tick']
+        insert_item['frame'] = event['frame']
+        insert_item['pitchwheel'] = event['pitchwheel']
+        return insert_item
 
-        with open(left_hand_recorder_file, "w") as f:
-            json.dump(new_data, f, indent=4)
+    new_data = []
+    event_index = 0
+    first_tick = data[0]['real_tick']
+
+    # 首个手型之前的推弦事件保留，使用首个手型作为基础
+    while event_index < len(events) and events[event_index]['real_tick'] < first_tick:
+        new_data.append(make_insert_item(data[0], events[event_index]))
+        event_index += 1
+
+    for i, item in enumerate(data):
+        # 与手型 tick 重合的事件直接写入该手型，避免插入重复 tick/frame
+        while event_index < len(events) and events[event_index]['real_tick'] == item['real_tick']:
+            item['pitchwheel'] = events[event_index]['pitchwheel']
+            event_index += 1
+
+        new_data.append(item)
+
+        if i == len(data) - 1:
+            break
+
+        next_tick = data[i + 1]['real_tick']
+        # 半开区间 [current_tick, next_tick)，边界事件只归属下一个手型
+        while event_index < len(events) and events[event_index]['real_tick'] < next_tick:
+            new_data.append(make_insert_item(item, events[event_index]))
+            event_index += 1
+
+    # 最后一个手型之后的推弦事件保留，使用最后一个手型作为基础
+    while event_index < len(events):
+        new_data.append(make_insert_item(data[-1], events[event_index]))
+        event_index += 1
+
+    with open(left_hand_recorder_file, "w") as f:
+        json.dump(new_data, f, indent=4)
 
 
 def animatedLeftHand(avatar_data: object, item: Any, normal: np.ndarray, max_string_index: int, pitchwheel: int, rest_finger_distance, disable_barre: bool = False):

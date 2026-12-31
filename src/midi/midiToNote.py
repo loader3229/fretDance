@@ -25,6 +25,8 @@ MIDI_INSTRUMENTS = [
 
 
 def calculate_frame(tempo_changes, ticks_per_beat, FPS, real_tick) -> int:
+    if not tempo_changes:
+        raise ValueError("MIDI没有速度信息")
     total_frames = 0
     for i in range(len(tempo_changes)):
         current_track, current_tempo, current_time = tempo_changes[i]
@@ -61,6 +63,13 @@ def get_tempo_changes(midiFilePath: str):
             absolute_time += msg.time
             if msg.type == 'set_tempo':
                 tempo_changes.append((i, msg.tempo, absolute_time))
+    if not tempo_changes:
+        raise ValueError("MIDI没有速度信息")
+    # 多个轨道的 tempo 事件按 tick 排序；首个 tempo 若在 tick>0，按 tick=0 处理
+    tempo_changes.sort(key=lambda item: (item[2], item[0]))
+    if tempo_changes[0][2] > 0:
+        track, tempo, _ = tempo_changes[0]
+        tempo_changes[0] = (track, tempo, 0)
     return tempo_changes, tick_per_beat
 
 
@@ -80,10 +89,10 @@ def export_midi_info(midi_name: str) -> str:
         for message in midFile.tracks[0]:
             f.write(str(message) + '\n')
 
-    # 统计所有note_on消息
+    # 统计所有有效的 note_on 消息（velocity=0 表示 note_off）
     for i, track in enumerate(midFile.tracks):
         for msg in track:
-            if msg.type == 'note_on':
+            if msg.type == 'note_on' and msg.velocity > 0:
                 channel = msg.channel
                 if channel not in note_count_by_channel:
                     note_count_by_channel[channel] = 0
@@ -160,7 +169,7 @@ def midiToGuitarNotes(midiFilePath: str, useTracks: List[int], useChannel: int =
                 messages.append(
                     {'message': str(message), 'real_tick': real_tick})
 
-                if message.type == 'note_on':
+                if message.type == 'note_on' and message.velocity > 0:
                     # 如果当前时间与之前记录的时间不同，说明是新的一组音符
                     if current_tick != real_tick and len(note) > 0:
                         # 保存之前收集的音符
