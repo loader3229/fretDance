@@ -23,7 +23,7 @@ def scan_midi_info(midi_name):
     return export_midi_info(path.stem)
 
 
-def check_and_exec(avatar, midiFilePath, track_numbers, channel_number, FPS, guitar_type, use_custom_string_notes, custom_string_notes, octave_down_checkbox, capo_number, seed, disable_barre, use_harm_note) -> str:
+def check_and_exec(avatar, midiFilePath, track_numbers, channel_number, FPS, guitar_type, use_custom_string_notes, custom_string_notes, note_offset, capo_number, seed, disable_barre, use_harm_note) -> str:
     try:
         # 根据复选框的值决定使用哪个弦音高
         if use_custom_string_notes:
@@ -38,8 +38,8 @@ def check_and_exec(avatar, midiFilePath, track_numbers, channel_number, FPS, gui
         track_number_list = parse_tracks(track_numbers)
         midi_path = resolve_midi_path(midiFilePath)
 
-        if channel_number is None or FPS is None or capo_number is None:
-            return "错误：通道、FPS、变调夹不能为空"
+        if channel_number is None or FPS is None or capo_number is None or note_offset is None:
+            return "错误：通道、FPS、音符偏移、变调夹不能为空"
 
         seed_value = None if seed is None else int(seed)
         result = main(
@@ -49,7 +49,7 @@ def check_and_exec(avatar, midiFilePath, track_numbers, channel_number, FPS, gui
             int(channel_number),
             parse_fps(FPS),
             guitar_string_notes,
-            bool(octave_down_checkbox),
+            int(note_offset),
             int(capo_number),
             seed_value,
             disable_barre=bool(disable_barre),
@@ -96,8 +96,10 @@ with gr.Blocks() as demo:
             fps_number = gr.Number(
                 minimum=1, maximum=120, value=30, step=0.001,
                 label="set fps 设定 Blender 里的 FPS（支持小数，如 23.976）")
-            # 是否需要降八度
-            octave_down_checkbox = gr.Checkbox(label="octave down 是否要降一个八度")
+            # MIDI 所有音符的偏移半音数
+            note_offset_number = gr.Number(
+                minimum=-127, maximum=127, value=0, step=1, precision=0,
+                label="note offset MIDI 所有音符的偏移半音数（默认 0，-12 等于降一个八度）")
             # 原曲变调夹是在几品
             capo_number = gr.Number(
                 minimum=0, maximum=12, value=0, step=1, precision=0,
@@ -133,7 +135,7 @@ with gr.Blocks() as demo:
         submit_button.click(check_and_exec, inputs=[
             avatar_dropdown, midi_dropdown, track_numbers, channel_number, fps_number,
             guitar_type_dropdown, use_custom_string_notes_checkbox,
-            custom_string_notes_textbox, octave_down_checkbox, capo_number,
+            custom_string_notes_textbox, note_offset_number, capo_number,
             seed_number, disable_barre_checkbox, use_harm_note_checkbox],
             outputs=[output_textbox])
 

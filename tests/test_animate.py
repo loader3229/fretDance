@@ -3,7 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from src.animate.animate import addPitchwheel
+import numpy as np
+
+from src.animate.animate import addPitchwheel, interpolate_left_hand_frames
 
 
 class TestAddPitchwheel(unittest.TestCase):
@@ -57,6 +59,40 @@ class TestAddPitchwheel(unittest.TestCase):
             self.assertEqual(len(result), 2)
             self.assertEqual(result[1]["real_tick"], 100)
             self.assertEqual(result[1]["pitchwheel"], 20)
+
+
+class TestLastActionRest(unittest.TestCase):
+    def test_last_action_frame_uses_rest_state(self):
+        beat_state = {
+            "H_L": [0.0, 0.0, 0.0],
+            "I_L": [1.0, 0.0, 0.0],
+            "M_L": [1.0, 0.0, 0.0],
+            "R_L": [1.0, 0.0, 0.0],
+            "P_L": [1.0, 0.0, 0.0],
+        }
+        frames = interpolate_left_hand_frames(
+            current_frame=10,
+            next_frame=None,
+            current_beat_state=beat_state,
+            next_ready_state=None,
+            finger_index_set_need_to_change={1},
+            normal=np.array([0.0, 0.0, 1.0]),
+            press_distance=0.5,
+            press_duration=1,
+            action_duration=2,
+            rest_duration=3,
+            is_first_action=False,
+            init_state=None,
+            pitchwheel=0,
+            next_pitchwheel=0,
+            rng=np.random.default_rng(0),
+        )
+        self.assertEqual(len(frames), 1)
+        self.assertEqual(frames[0]["frame"], 13)
+        # 食指应被抬高 press_distance，而不是继续停在 beat 状态
+        self.assertEqual(frames[0]["fingerInfos"]["I_L"], [1.0, 0.0, -0.5])
+        self.assertNotEqual(
+            frames[0]["fingerInfos"]["I_L"], beat_state["I_L"])
 
 
 if __name__ == "__main__":

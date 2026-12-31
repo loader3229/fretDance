@@ -72,6 +72,20 @@ class TestRightHand(unittest.TestCase):
         hand2 = RightHand(["m"], [4, 3, 2, 1], [])
         self.assertGreaterEqual(hand1.calculateDiff(hand2), 0)
 
+    def test_bass_allows_equal_adjacent_positions(self):
+        bass = RightHand([], [3, 2, 1, 0], [], is_playing_bass=True)
+        self.assertTrue(
+            bass.validateRightHandByFingerPositions(["p", "i"], [3, 2, 2, 1], True))
+        self.assertFalse(
+            bass.validateRightHandByFingerPositions(["p", "i"], [3, 2, 3, 1], True))
+
+    def test_guitar_requires_strictly_decreasing_positions(self):
+        guitar = RightHand([], [5, 4, 3, 2], [], is_playing_bass=False)
+        self.assertTrue(
+            guitar.validateRightHandByFingerPositions(["p", "i"], [5, 4, 3, 2], True))
+        self.assertFalse(
+            guitar.validateRightHandByFingerPositions(["p", "i"], [5, 4, 4, 2], True))
+
 
 if __name__ == "__main__":
     unittest.main()

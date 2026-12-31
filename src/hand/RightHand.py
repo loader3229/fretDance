@@ -69,11 +69,10 @@ class RightHand():
         print("RightHand: ", self.usedFingers, self.rightFingerPositions)
 
     def validateRightHandByFingerPositions(self, usedFingers: list[str], rightFingerPositions: List[int], repeated_fingers_checked: bool) -> bool:
+        # 吉他的 p/i/m/a 位置必须严格递减；bass 允许相邻手指在同一根弦位置（如 i/m 交替拨低音弦）
+        min_gap = 0 if self.is_playing_bass else 1
         for i in range(len(rightFingerPositions) - 1):
-            # 检测手指的位置是否从左到右递减，如果手指分布不符合科学，判断为错误;bass因为要考虑到会有im指交替拨低音弦的情况，需要另外考虑
-            if rightFingerPositions[i] < rightFingerPositions[i+1] and not self.is_playing_bass:
-                return False
-            if rightFingerPositions[i] < rightFingerPositions[i+1]+1:
+            if rightFingerPositions[i] < rightFingerPositions[i+1] + min_gap:
                 return False
 
         # 如果没有p指，而且其它手指已经预检测掉了重复和可能性，那么就直接返回True

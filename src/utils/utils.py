@@ -55,10 +55,10 @@ def convertNotesToChord(notes: List[int], guitar: Guitar) -> Any:
                           for harm_note in harm_notes if harm_note["note"] == note] if use_harm_notes else []
             normal_fret = guitarString.getFretByNote(note)
             has_normal_fret = normal_fret is not False
+            # 低音弦的超高把位无法按弦，但泛音位置仍然允许
+            if guitarStringIndex > 2 and has_normal_fret and normal_fret > 16:
+                has_normal_fret = False
             if len(harm_frets) == 0 and not has_normal_fret:
-                continue
-            # 低音弦的超高把位是无法按的
-            if guitarStringIndex > 2 and normal_fret > 16 and not has_normal_fret:
                 continue
             # 如果当前音符在当前弦上有位置，那么记录下来
             if len(harm_frets) > 0:

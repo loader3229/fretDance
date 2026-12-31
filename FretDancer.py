@@ -12,6 +12,7 @@
 """
 import itertools
 import json
+import math
 from pathlib import Path
 from typing import List
 
@@ -89,8 +90,13 @@ def parse_tracks(tracks_str: str) -> list:
 
 
 def parse_fps(value) -> int | float:
-    """解析 FPS：整数值返回 int，否则返回 float（如 23.976）"""
-    fps = float(value)
+    """解析 FPS：必须大于 0；整数值返回 int，否则返回 float（如 23.976）"""
+    try:
+        fps = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"无效的 FPS：{value}")
+    if not math.isfinite(fps) or fps <= 0:
+        raise ValueError(f"FPS 必须大于 0，当前为：{value}")
     if fps.is_integer():
         return int(fps)
     return fps
@@ -318,7 +324,7 @@ def run_generation_pipeline(
     channel_number: int,
     FPS: int | float,
     guitar_string_notes: List[str],
-    octave_down_checkbox: bool,
+    note_offset: int,
     capo_number: int,
     seed: int | None = None,
     disable_barre: bool = False,
@@ -327,6 +333,10 @@ def run_generation_pipeline(
     """CLI 与 Gradio 共用的完整生成管线，返回所有产物路径。"""
     ensure_output_dirs()
     FPS = parse_fps(FPS)
+    if isinstance(note_offset, bool):
+        # 兼容旧版布尔参数：False=0，True=-12
+        note_offset = -12 if note_offset else 0
+    note_offset = int(note_offset)
     if seed is not None:
         seed = int(seed)
         # 旧版右手定位方法使用全局 np.random，这里一并固定种子
@@ -357,7 +367,7 @@ def run_generation_pipeline(
 
     tempo_changes, ticks_per_beat = get_tempo_changes(midiFilePath)
     notes_map, pitch_wheel_map, messages = midiToGuitarNotes(
-        midiFilePath, useTracks=track_number, useChannel=channel_number, octave_down_checkbox=octave_down_checkbox, capo_number=capo_number)
+        midiFilePath, useTracks=track_number, useChannel=channel_number, note_offset=note_offset, capo_number=capo_number)
 
     if not notes_map:
         track_lines = "\n".join(
@@ -506,11 +516,11 @@ def run_generation_pipeline(
     }
 
 
-def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number: int, FPS: int | float, guitar_string_notes: List[str], octave_down_checkbox: bool, capo_number: int, seed: int | None = None, disable_barre: bool = False, use_harm_note: bool = False) -> str:
+def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number: int, FPS: int | float, guitar_string_notes: List[str], note_offset: int, capo_number: int, seed: int | None = None, disable_barre: bool = False, use_harm_note: bool = False) -> str:
     """Gradio 入口使用的兼容封装，内部调用公共生成管线。"""
     result = run_generation_pipeline(
         avatar, midiFilePath, track_number, channel_number, FPS,
-        guitar_string_notes, octave_down_checkbox, capo_number,
+        guitar_string_notes, note_offset, capo_number,
         seed, disable_barre, use_harm_note,
     )
     finall_info = (
@@ -535,8 +545,8 @@ if __name__ == "__main__":
     FPS = 30
     # 设定各弦音高
     guitar_string_notes = ["d", "b", "G", "D", "A", "D1"]
-    octave_down_checkbox = False
+    note_offset = 0
     capo_number = 0
 
     main(avatar, midiFilePath, track_number, channel_number, FPS,
-         guitar_string_notes, octave_down_checkbox, capo_number)
+         guitar_string_notes, note_offset, capo_number)

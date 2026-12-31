@@ -29,7 +29,7 @@ uv run FretDanceOpenSource.py info lemon  # inspect a MIDI file in asset/midi
 uv run FretDanceOpenSource.py generate -a asuka -m lemon -t 1   # generate animation data (notes on track 1)
 ```
 
-Key `generate` options: `-t` MIDI tracks, `-c` channel, `--fps` (default 24), `-s` custom string notes, `--capo`, `--octave-down`, `--disable-barre`, `--use-harm-note`, `--seed`. Full parameter reference: [docs/getting-started.md](docs/getting-started.md).
+Key `generate` options: `-t` MIDI tracks, `-c` channel, `--fps` (default 24), `-s` custom string notes, `--capo`, `--note-offset` (semitones applied to all MIDI notes; default 0, -12 = one octave down), `--disable-barre`, `--use-harm-note`, `--seed`. Full parameter reference: [docs/getting-started.md](docs/getting-started.md).
 
 There is also a Gradio web UI (`uv sync --extra ui` then `uv run main.py`, default FPS 30) and an original notebook version (`fretDancer.ipynb`).
 

@@ -41,7 +41,7 @@ Blender 插件 (src/fret_dance_addon)
 
 | 模块 | 职责 |
 | --- | --- |
-| `src/midi/midiToNote.py` | MIDI 解析：轨道/通道过滤、降八度、变调夹、音符→吉他位置映射、tick→帧换算 |
+| `src/midi/midiToNote.py` | MIDI 解析：轨道/通道过滤、音符偏移、变调夹、音符→吉他位置映射、tick→帧换算 |
 | `src/guitar/` | 领域模型：`Guitar`（弦集合、泛音开关）、`GuitarString`（定弦与音域）、`MusicNote`（音名↔MIDI 号）、`GuitarNote` |
 | `src/hand/` | 求解核心：`LeftFinger`/`LeftHand`（按弦指型、横按）、`RightHand`（拨指分配与合法性校验） |
 | `src/HandPoseRecorder.py` | 轨迹记录池：熵累计、top-N 剪枝、序列化保存（平铺在 `src/` 根，导入路径 `src.HandPoseRecorder`） |

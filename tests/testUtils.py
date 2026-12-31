@@ -1,6 +1,8 @@
 import unittest
 import numpy as np
-from src.utils.utils import slerp, verifyValidCombination
+from src.guitar.Guitar import Guitar
+from src.guitar.GuitarString import createGuitarStrings
+from src.utils.utils import convertNotesToChord, slerp, verifyValidCombination
 
 
 class TestUtils(unittest.TestCase):
@@ -24,6 +26,15 @@ class TestUtils(unittest.TestCase):
             {'index': 2, 'fret': 0, 'finger': 1},
         ]
         self.assertEqual(verifyValidCombination(result), False)
+
+    def test_low_strings_do_not_use_frets_above_16(self):
+        guitar = Guitar(createGuitarStrings(["e", "b", "G", "D", "A", "E1"]))
+        combos = convertNotesToChord([57], guitar)
+        self.assertGreater(len(combos), 0)
+        for combo in combos:
+            for position in combo:
+                if position["index"] > 2:
+                    self.assertLessEqual(position["fret"], 16)
 
 
 class TestSlerp(unittest.TestCase):

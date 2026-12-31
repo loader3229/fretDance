@@ -95,6 +95,11 @@ def leftHand2Animation(avatar: str, recorder: str, animation_json_path: str, FPS
                    current_finger['press'] != 0 and \
                    current_finger['stringIndex'] != next_finger['stringIndex']:
                     finger_index_set_need_to_change.add(finger_index)
+        else:
+            # 最后一个动作结束后，所有仍按在弦上的手指都需要抬起
+            for finger in item["leftHand"]:
+                if finger["fingerIndex"] != -1 and finger["fingerInfo"]["press"] != 0:
+                    finger_index_set_need_to_change.add(finger["fingerIndex"])
 
         # 第一帧需要添加初始状态
         if i == 0:
@@ -193,15 +198,14 @@ def interpolate_left_hand_frames(current_frame, next_frame, current_beat_state, 
                 "pitchwheel": pitchwheel
             })
 
-    # 如果没有下一个动作帧，仅插入当前动作的beat状态，以示保持
+    # 如果没有下一个动作帧，在当前动作后插入抬指后的休息状态
     if next_frame is None:
         rest_time = current_frame + rest_duration
-        # 创建rest状态（抬指状态）
         rest_state = create_rest_state(
             current_beat_state, press_distance, finger_index_set_need_to_change, normal, rng)
         frames_to_insert.append({
             "frame": rest_time,
-            "fingerInfos": current_beat_state,
+            "fingerInfos": rest_state,
             "pitchwheel": pitchwheel
         })
         return frames_to_insert

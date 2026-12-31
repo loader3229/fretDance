@@ -133,6 +133,25 @@ class TestMidiToGuitarNotes(unittest.TestCase):
             SUNBURST, useTracks=[1], useChannel=-1)
         self.assertGreater(len(messages), 0)
 
+    def test_note_offset_shifts_all_notes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            midi_file = Path(tmp) / "note_offset.mid"
+            mid = MidiFile(ticks_per_beat=480)
+            track = MidiTrack()
+            mid.tracks.append(track)
+            track.append(MetaMessage("set_tempo", tempo=500000, time=0))
+            track.append(Message("note_on", note=60, velocity=80, time=0))
+            track.append(Message("note_off", note=60, velocity=0, time=480))
+            mid.save(midi_file)
+
+            lowered, _, _ = midiToGuitarNotes(
+                str(midi_file), useTracks=[0], useChannel=-1, note_offset=-12)
+            raised, _, _ = midiToGuitarNotes(
+                str(midi_file), useTracks=[0], useChannel=-1, note_offset=5)
+
+        self.assertEqual(lowered[0]["notes"], [48])
+        self.assertEqual(raised[0]["notes"], [65])
+
     def test_note_on_velocity_zero_is_not_a_note(self):
         with tempfile.TemporaryDirectory() as tmp:
             midi_file = Path(tmp) / "zero_velocity.mid"

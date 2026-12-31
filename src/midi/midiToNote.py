@@ -124,11 +124,12 @@ def export_midi_info(midi_name: str) -> str:
     return result
 
 
-def midiToGuitarNotes(midiFilePath: str, useTracks: List[int], useChannel: int = 0, octave_down_checkbox: bool = False, capo_number: int = 0) -> Any:
+def midiToGuitarNotes(midiFilePath: str, useTracks: List[int], useChannel: int = 0, note_offset: int = 0, capo_number: int = 0) -> Any:
     """    
     :param midiFilePath: path of input midi file. 输入midi文件路径
     :param useTrack: track number to use. 使用的轨道编号
     :param useChannel: channel number to use. 使用的通道编号，如果使用-1表示不限制
+    :param note_offset: offset in semitones applied to all MIDI notes. 所有 MIDI 音符的偏移半音数
     :return: notes and beat in the midi file. 返回midi文件中指定轨道的音符和时间信息
     """
     midFile = MidiFile(midiFilePath)
@@ -182,7 +183,7 @@ def midiToGuitarNotes(midiFilePath: str, useTracks: List[int], useChannel: int =
                     current_tick = real_tick
 
                     # 添加新音符
-                    message_note = message.note if not octave_down_checkbox else message.note - 12
+                    message_note = message.note + note_offset
                     message_note -= capo_number
                     note.append(message_note)
                 else:

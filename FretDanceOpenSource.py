@@ -86,6 +86,11 @@ def cmd_generate(args):
     else:
         guitar_string_notes = GUITAR_TYPE_OPTIONS["guitar"]
 
+    note_offset = args.note_offset
+    if args.octave_down:
+        # 兼容旧参数：--octave-down 等价于 --note-offset -12
+        note_offset -= 12
+
     result = run_generation_pipeline(
         avatar=avatar,
         midiFilePath=midi_path,
@@ -93,7 +98,7 @@ def cmd_generate(args):
         channel_number=args.channel,
         FPS=parse_fps(args.fps),
         guitar_string_notes=guitar_string_notes,
-        octave_down_checkbox=args.octave_down,
+        note_offset=note_offset,
         capo_number=args.capo,
         seed=args.seed,
         disable_barre=args.disable_barre,
@@ -142,8 +147,10 @@ def main():
                                  help="Blender 中的 FPS（默认: 24，支持小数如 23.976）")
     parser_generate.add_argument("-s", "--string-notes", default=None,
                                  help='自定义弦音高，用逗号分隔，如 "e, b, G, D, A, E1"。默认根据角色名后缀自动选择：_E 用电吉他，_B 用贝斯，其它用古典吉他')
+    parser_generate.add_argument("--note-offset", type=int, default=0,
+                                 help="MIDI 所有音符的偏移半音数（默认: 0，-12 等于降一个八度）")
     parser_generate.add_argument("--octave-down", action="store_true",
-                                 help="整体降一个八度")
+                                 help=argparse.SUPPRESS)
     parser_generate.add_argument("--capo", type=int, default=0,
                                  help="原曲变调夹所在的品数（默认: 0）")
     parser_generate.add_argument("--disable-barre", action="store_true",
