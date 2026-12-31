@@ -72,7 +72,7 @@ uv run python src/utils/lower_octave.py <in.mid> [-o <out.mid>]   # lower a MIDI
 | `src/fret_dance_addon/base_states.py` | `BaseState`, `export_controller_info`, `import_controller_info`, `transfer_left_hand_state`, `transfer_right_hand_state`, `bind_guitar_objects` | Controller/recorder naming and creation, Set/Load/export/import all in world space, avatar info JSON, guitar binding (`matrix_parent_inverse` stays identity) |
 | `src/fret_dance_addon/one_click_init.py` | `create_guitar_points`, `validate_guitar_points`, `one_click_initialize`, `right_hand_state_locations`, `record_base_states` | 6 anchors → `Fret_P0~P3` (string 1/lowest string × fret 1/12) and right-hand three-state expected positions; see `one_click_init.md` |
 | `src/fret_dance_addon/mmd2blender.py` | `mmd2blender`, `move_objs_to_bones`, `set_iks` | MMD armature conversion: MCH/Tar bones, arm IK (chain length 2) and finger IK (chain length 3), constraints |
-| `src/fret_dance_addon/make_animation.py` | `animate_hand`, `animate_string`, `clear_all_keyframe`, `clear_string_animation` | Writes controller keyframes (positions are world coordinates converted via `matrix_world`), shape keys `s{string}fret{fret}` and `is_vib`; clears old keyframes (`Tar*` only clears Z location and shape keys) |
+| `src/fret_dance_addon/make_animation.py` | `animate_hand`, `animate_string`, `clear_all_keyframe`, `clear_string_animation` | Writes controller keyframes (world positions converted via `matrix_world`, rotations written as local quaternions; loads clear old controller actions first), shape keys `s{string}fret{fret}` and `is_vib`; clears old keyframes (`Tar*` only clears Z location and shape keys) |
 
 ## Data Flow and Intermediate Artifacts
 

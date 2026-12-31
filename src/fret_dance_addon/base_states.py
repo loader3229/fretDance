@@ -49,6 +49,60 @@ def _set_world_location(obj, location):
     obj.matrix_world = matrix_world
 
 
+def _get_world_rotation(obj):
+    """获取对象世界坐标旋转（四元数）"""
+    return obj.matrix_world.to_quaternion()
+
+
+def _set_world_rotation(obj, quaternion):
+    """
+    按世界坐标设置对象旋转（保留当前位置与缩放，自动换算为相对父级的局部旋转）
+    """
+    matrix_world = obj.matrix_world
+    obj.matrix_world = mathutils.Matrix.LocRotScale(
+        matrix_world.translation.copy(),
+        mathutils.Quaternion(quaternion).normalized(),
+        matrix_world.to_scale())
+
+
+def _uses_world_rotation_frame(obj):
+    """
+    判断对象旋转数据的逻辑参考系：
+    - 父级为空，或因「绑定到吉他」直接挂在吉他物体等非控制器/非骨架父级下 → 世界空间
+    - 骨骼父级（HP_L/HP_R）、骨架物体父级（TP_L）或挂在其他控制器下（H_rotation_L/R
+      挂在 H_L/H_R 下）→ 局部空间
+    """
+    parent = obj.parent
+    if parent is None:
+        return True
+    if obj.parent_type == 'BONE':
+        return False
+    if parent.name in GUITAR_CONTROLLER_NAMES:
+        return False
+    if parent.type == 'ARMATURE':
+        return False
+    return True
+
+
+def _get_rotation_for_storage(obj):
+    """获取对象的旋转数据（按逻辑参考系统一为四元数），用于写入记录器"""
+    if _uses_world_rotation_frame(obj):
+        return _get_world_rotation(obj)
+    if obj.rotation_mode == 'QUATERNION':
+        return obj.rotation_quaternion.copy()
+    return obj.matrix_basis.to_quaternion()
+
+
+def _apply_rotation_from_storage(obj, quaternion):
+    """把记录器保存的旋转数据还原到控制器的逻辑参考系（世界或局部）"""
+    quaternion = mathutils.Quaternion(quaternion).normalized()
+    if _uses_world_rotation_frame(obj):
+        _set_world_rotation(obj, quaternion)
+    else:
+        obj.rotation_mode = 'QUATERNION'
+        obj.rotation_quaternion = quaternion
+
+
 class BaseState():
     def __init__(self, instruments: Instruments):
         self.instruments: Instruments = instruments
@@ -641,6 +695,13 @@ class BaseState():
 
         return obj
 
+    def _clear_animation_override(self, obj):
+        """清除目标控制器上的旧动作，避免帧变化或界面重绘时动画曲线覆盖加载的姿态"""
+        if obj.animation_data is not None and obj.animation_data.action is not None:
+            action_name = obj.animation_data.action.name
+            obj.animation_data_clear()
+            print(f"  ↺ 已移除 {obj.name} 的旧动画 {action_name}，避免覆盖加载结果")
+
     def copy_transfer(self, source_obj, target_obj, direction: str = "set", transfer_type: str = "location"):
         """
         在两个对象之间传输数据的通用方法
@@ -650,6 +711,9 @@ class BaseState():
         :param direction: 传输方向，"set"表示控制器到记录器，"load"表示记录器到控制器
         :param transfer_type: 传输类型，"location"表示位置，"rotation"表示旋转
         """
+        if direction == "load":
+            # 加载姿态到控制器时移除旧动作，否则动画重新求值会把控制器拉回旧关键帧
+            self._clear_animation_override(target_obj)
         if transfer_type == "location":
             if direction == "set":
                 # 解锁记录器位置
@@ -664,21 +728,14 @@ class BaseState():
             if direction == "set":
                 # 解锁记录器旋转
                 self.unlock_object_rotation(target_obj)
-
-            # 复制旋转值
-            if source_obj.rotation_mode == target_obj.rotation_mode:
-                if source_obj.rotation_mode == 'QUATERNION':
-                    target_obj.rotation_quaternion = source_obj.rotation_quaternion
-                else:
-                    target_obj.rotation_euler = source_obj.rotation_euler
+                # 记录器保存控制器的旋转数据（按控制器的逻辑参考系，统一存到记录器世界朝向）
+                bpy.context.view_layer.update()
+                _set_world_rotation(target_obj, _get_rotation_for_storage(source_obj))
             else:
-                # 如果旋转模式不同，先将目标对象的旋转模式设置为与源对象相同
-                target_obj.rotation_mode = source_obj.rotation_mode
-                # 然后复制旋转值
-                if source_obj.rotation_mode == 'QUATERNION':
-                    target_obj.rotation_quaternion = source_obj.rotation_quaternion
-                else:
-                    target_obj.rotation_euler = source_obj.rotation_euler
+                # 记录器世界朝向即旋转数据；按目标控制器的逻辑参考系还原（骨骼/父控制器下保持局部，
+                # 直接挂在吉他物体下时按世界还原），避免绑定前后结果不一致
+                bpy.context.view_layer.update()
+                _apply_rotation_from_storage(target_obj, _get_world_rotation(source_obj))
 
     def transfer_left_hand_state(self, base_position: BasePositions, left_hand_state: LeftHandStates, direction: str = "set"):
         """
@@ -1032,11 +1089,9 @@ class BaseState():
                         '_' + parts[3] + '_' + \
                         parts[4].upper()  # 例如 H_rotation_L
 
-                    # 统一转换为四元数保存
-                    if obj.rotation_mode == 'QUATERNION':
-                        result['ROTATIONS'][controller_name][state_name][position_name] = obj.rotation_quaternion
-                    else:
-                        result['ROTATIONS'][controller_name][state_name][position_name] = obj.rotation_euler
+                    # 统一转换为四元数世界旋转保存（与位置同一坐标系）
+                    result['ROTATIONS'][controller_name][state_name][position_name] = list(
+                        _get_world_rotation(obj))
 
         # 导出右手位置控制器信息
         print("导出右手位置控制器信息...")
@@ -1055,11 +1110,9 @@ class BaseState():
                 parts = recorder_name.split('_')
                 position_name = parts[1]
 
-                # 统一转换为四元数保存
-                if obj.rotation_mode == 'QUATERNION':
-                    result['ROTATIONS']['H_rotation_R']['Normal'][position_name] = obj.rotation_quaternion
-                else:
-                    result['ROTATIONS']['H_rotation_R']['Normal'][position_name] = obj.rotation_euler
+                # 统一转换为四元数世界旋转保存（与位置同一坐标系）
+                result['ROTATIONS']['H_rotation_R']['Normal'][position_name] = list(
+                    _get_world_rotation(obj))
 
         # 导出辅助线信息
         print("导出辅助线信息...")
@@ -1199,12 +1252,11 @@ class BaseState():
                             controller_name = parts[2].upper(
                             ) + '_' + parts[3] + '_' + parts[4].upper()  # 例如 H_rotation_L
 
-                            # 统一转为四元数旋转模式保存（旧数据为3元素欧拉角，直接写 rotation_euler 在 QUATERNION 模式下不生效）
+                            # 统一按四元数世界旋转写入（旧数据为3元素欧拉角）
                             rotation = result['ROTATIONS'][controller_name][state_name][position_name]
                             if len(rotation) == 3:
                                 rotation = mathutils.Euler(rotation, 'XYZ').to_quaternion()
-                            obj.rotation_mode = 'QUATERNION'
-                            obj.rotation_quaternion = rotation
+                            _set_world_rotation(obj, mathutils.Quaternion(rotation))
                             rotation_loaded += 1
                     except KeyError as e:
                         warn(f"缺少旋转数据键 {e}，跳过 {recorder_name}")
@@ -1241,12 +1293,11 @@ class BaseState():
                         parts = recorder_name.split('_')
                         position_name = parts[1]
 
-                        # 统一转为四元数旋转模式保存（旧数据为3元素欧拉角，直接写 rotation_euler 在 QUATERNION 模式下不生效）
+                        # 统一按四元数世界旋转写入（旧数据为3元素欧拉角）
                         rotation = result['ROTATIONS']['H_rotation_R']['Normal'][position_name]
                         if len(rotation) == 3:
                             rotation = mathutils.Euler(rotation, 'XYZ').to_quaternion()
-                        obj.rotation_mode = 'QUATERNION'
-                        obj.rotation_quaternion = rotation
+                        _set_world_rotation(obj, mathutils.Quaternion(rotation))
                         right_rotation_loaded += 1
                     except KeyError as e:
                         warn(f"缺少右手旋转数据键 {e}，跳过 {recorder_name}")

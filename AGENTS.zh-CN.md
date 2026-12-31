@@ -72,7 +72,7 @@ uv run python src/utils/lower_octave.py <in.mid> [-o <out.mid>]   # MIDI 整体�
 | `src/fret_dance_addon/base_states.py` | `BaseState`、`export_controller_info`、`import_controller_info`、`transfer_left_hand_state`、`transfer_right_hand_state`、`bind_guitar_objects` | 控制器/记录器命名与创建、Set/Load/导出/导入统一世界坐标、人物信息 JSON、吉他绑定（`matrix_parent_inverse` 保持单位阵） |
 | `src/fret_dance_addon/one_click_init.py` | `create_guitar_points`、`validate_guitar_points`、`one_click_initialize`、`right_hand_state_locations`、`record_base_states` | 6 定位点 → `Fret_P0~P3`（1 弦/最低弦 × 1 品/12 品）与右手三状态期望位置；详见 `one_click_init.md` |
 | `src/fret_dance_addon/mmd2blender.py` | `mmd2blender`、`move_objs_to_bones`、`set_iks` | MMD 骨骼改造：MCH/Tar 骨骼、手臂 IK（链长 2）与手指 IK（链长 3）、约束 |
-| `src/fret_dance_addon/make_animation.py` | `animate_hand`、`animate_string`、`clear_all_keyframe`、`clear_string_animation` | 写控制器关键帧（位置按世界坐标经 `matrix_world` 换算）、形态键 `s{弦}fret{品}` 与 `is_vib`；清理旧关键帧（`Tar*` 只清 Z 位置与形态键） |
+| `src/fret_dance_addon/make_animation.py` | `animate_hand`、`animate_string`、`clear_all_keyframe`、`clear_string_animation` | 写控制器关键帧（位置按世界坐标经 `matrix_world` 换算，旋转写局部四元数；加载前清除控制器旧 action）、形态键 `s{弦}fret{品}` 与 `is_vib`；清理旧关键帧（`Tar*` 只清 Z 位置与形态键） |
 
 ## 数据流与中间产物
 

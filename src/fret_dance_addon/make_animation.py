@@ -232,9 +232,10 @@ def insert_values(fingerInfos, missing_objects=None, failed_objects=None):
                 # 检查value是欧拉角(3个元素)还是四元数(4个元素)，统一转为四元数旋转模式：
                 # 旧角色数据是3元素欧拉角，控制器是 QUATERNION 模式，直接写 rotation_euler 不生效
                 if len(value) == 4:
-                    rotation = value
+                    rotation = mathutils.Quaternion(value)
                 else:
                     rotation = mathutils.Euler(value, 'XYZ').to_quaternion()
+                # 旋转数据是 H_rotation_L/R 相对父级（H_L/H_R）的局部旋转，直接写局部四元数
                 obj.rotation_mode = 'QUATERNION'
                 obj.rotation_quaternion = rotation
                 obj.keyframe_insert(data_path="rotation_quaternion")
