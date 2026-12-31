@@ -18,7 +18,6 @@ class BasePositions(Enum):
     P1 = 'P1'
     P2 = 'P2'
     P3 = 'P3'
-    P4 = 'P4'
 
 
 class LeftHandStates(Enum):
@@ -86,9 +85,6 @@ class BaseState():
 
         self.guitar_fret_positions = {}
         for position in BasePositions:
-            # 动画生成只使用P0~P3，不创建Fret_P4
-            if position == BasePositions.P4:
-                continue
             # 用于记录指板位置的四个基本点
             self.guitar_fret_positions[position.value] = f'Fret_{position.value}'
 
@@ -318,10 +314,14 @@ class BaseState():
         """
         一次性设置所有控制器和记录器
         """
-        # 删除场景中已废弃的Fret_P4记录器（动画生成不使用）
-        if 'Fret_P4' in bpy.data.objects:
-            bpy.data.objects.remove(bpy.data.objects['Fret_P4'], do_unlink=True)
-            print("已删除废弃的Fret_P4记录器")
+        # 清理旧版本遗留的 Fret_P4 与 *_P4_* 记录器（P4 已彻底移除，动画生成不使用）
+        legacy_p4_objects = [
+            name for name in bpy.data.objects.keys()
+            if name == 'Fret_P4' or '_P4_' in name
+        ]
+        for name in legacy_p4_objects:
+            bpy.data.objects.remove(bpy.data.objects[name], do_unlink=True)
+            print(f"已删除旧版本遗留的P4记录器: {name}")
 
         # 记录添加控件前addons集合及其子集合中的所有物体名称
         self.pre_obj_names = []
@@ -1057,15 +1057,23 @@ class BaseState():
         # 写入文件
         data = json.dumps(result, default=list, indent=4)
 
-        with open(file_name, 'w') as f:
+        with open(file_name, 'w', encoding='utf-8') as f:
             f.write(data)
             print(f'控制器信息已导出到 {file_name}')
 
-    def import_controller_info(self, file_name: str) -> None:
+    def import_controller_info(self, file_name: str) -> dict:
         """
         :param file_name: 输入文件名
         :usage: 这个方法用于将所有控制器的位置和旋转信息从json文件导入
+        :return: {'loaded': 成功加载信息列表, 'warnings': 被跳过的警告信息列表}
+                 文件缺失、JSON 非法或无法读取时会抛出异常，不再静默失败
         """
+        warnings_list = []
+
+        def warn(message):
+            print(f"警告: {message}")
+            warnings_list.append(message)
+
         try:
             # 检查文件是否存在
 
@@ -1124,9 +1132,9 @@ class BaseState():
                                     obj.location = result['INNER_LEFT_HAND_POSITIONS'][position_name][controller_name]
                                 left_hand_loaded += 1
                     except KeyError as e:
-                        print(f"警告: 缺少左手位置数据键 {e}，跳过 {recorder_name}")
+                        warn(f"缺少左手位置数据键 {e}，跳过 {recorder_name}")
                     except Exception as e:
-                        print(f"警告: 导入左手位置 {recorder_name} 时出错: {e}")
+                        warn(f"导入左手位置 {recorder_name} 时出错: {e}")
 
             loaded_info.append(f"左手手指位置控制器: {left_hand_loaded} 个")
 
@@ -1145,9 +1153,9 @@ class BaseState():
                         obj.location = result['LEFT_FINGER_POSITIONS'][position_name]
                         fret_loaded += 1
                     except KeyError as e:
-                        print(f"警告: 缺少指板位置数据键 {e}，跳过 {recorder_name}")
+                        warn(f"缺少指板位置数据键 {e}，跳过 {recorder_name}")
                     except Exception as e:
-                        print(f"警告: 导入指板位置 {recorder_name} 时出错: {e}")
+                        warn(f"导入指板位置 {recorder_name} 时出错: {e}")
 
             loaded_info.append(f"指板位置记录器: {fret_loaded} 个")
 
@@ -1175,9 +1183,9 @@ class BaseState():
                             obj.rotation_quaternion = rotation
                             rotation_loaded += 1
                     except KeyError as e:
-                        print(f"警告: 缺少旋转数据键 {e}，跳过 {recorder_name}")
+                        warn(f"缺少旋转数据键 {e}，跳过 {recorder_name}")
                     except Exception as e:
-                        print(f"警告: 导入旋转 {recorder_name} 时出错: {e}")
+                        warn(f"导入旋转 {recorder_name} 时出错: {e}")
 
             loaded_info.append(f"左手旋转控制器: {rotation_loaded} 个")
 
@@ -1191,9 +1199,9 @@ class BaseState():
                         obj.location = result['RIGHT_HAND_POSITIONS'][recorder_name]
                         right_hand_loaded += 1
                     except KeyError as e:
-                        print(f"警告: 缺少右手位置数据键 {e}，跳过 {recorder_name}")
+                        warn(f"缺少右手位置数据键 {e}，跳过 {recorder_name}")
                     except Exception as e:
-                        print(f"警告: 导入右手位置 {recorder_name} 时出错: {e}")
+                        warn(f"导入右手位置 {recorder_name} 时出错: {e}")
 
             loaded_info.append(f"右手位置控制器: {right_hand_loaded} 个")
 
@@ -1217,9 +1225,9 @@ class BaseState():
                         obj.rotation_quaternion = rotation
                         right_rotation_loaded += 1
                     except KeyError as e:
-                        print(f"警告: 缺少右手旋转数据键 {e}，跳过 {recorder_name}")
+                        warn(f"缺少右手旋转数据键 {e}，跳过 {recorder_name}")
                     except Exception as e:
-                        print(f"警告: 导入右手旋转 {recorder_name} 时出错: {e}")
+                        warn(f"导入右手旋转 {recorder_name} 时出错: {e}")
 
             loaded_info.append(f"右手旋转控制器: {right_rotation_loaded} 个")
 
@@ -1243,9 +1251,9 @@ class BaseState():
                                     (0, 0, 1)).rotation_difference(vector.normalized())
                         guideline_loaded += 1
                     except KeyError as e:
-                        print(f"警告: 缺少辅助线数据键 {e}，跳过 {guideline_name}")
+                        warn(f"缺少辅助线数据键 {e}，跳过 {guideline_name}")
                     except Exception as e:
-                        print(f"警告: 导入辅助线 {guideline_name} 时出错: {e}")
+                        warn(f"导入辅助线 {guideline_name} 时出错: {e}")
 
             loaded_info.append(f"辅助线: {guideline_loaded} 个")
 
@@ -1257,14 +1265,19 @@ class BaseState():
                 print(f"  • {info}")
             print("="*50)
 
+            return {'loaded': loaded_info, 'warnings': warnings_list}
+
         except FileNotFoundError as e:
             print(f"错误: {e}")
+            raise
         except ValueError as e:
             print(f"错误: {e}")
+            raise
         except Exception as e:
             print(f"导入控制器信息时发生未知错误: {e}")
             import traceback
             traceback.print_exc()
+            raise RuntimeError(f"导入控制器信息失败: {e}") from e
 
 
 # 跟随吉他移动的控制器空物体名（手/手指与旋转控制器）

@@ -24,6 +24,23 @@ bl_info = {
 }
 
 
+def _format_stats_warning(stats):
+    """将 animate_hand / animate_string 返回的跳过/失败统计格式化为提示文本，无异常时返回 None"""
+    if not isinstance(stats, dict):
+        return None
+    parts = []
+    missing = stats.get('missing') or []
+    if missing:
+        preview = ', '.join(missing[:5])
+        suffix = ' 等' if len(missing) > 5 else ''
+        parts.append(f"{len(missing)}个目标不存在已跳过({preview}{suffix})")
+    failed = stats.get('failed') or {}
+    if failed:
+        detail = '；'.join(f"{name}: {error}" for name, error in list(failed.items())[:3])
+        parts.append(f"{len(failed)}个控制器写入失败({detail})")
+    return "；".join(parts) if parts else None
+
+
 class FRET_DANCE_OT_setup_objects(Operator):
     """Setup all controller and recorder objects"""
     bl_idname = "fret_dance.setup_objects"
@@ -288,8 +305,12 @@ class FRET_DANCE_OT_export_info(Operator, ExportHelper):
         scene = context.scene
         base_state = BaseState(Instruments(int(scene.fret_dance_instruments)))
 
-        # 导出控制器信息
-        base_state.export_controller_info(self.filepath)
+        try:
+            # 导出控制器信息
+            base_state.export_controller_info(self.filepath)
+        except Exception as e:
+            self.report({'ERROR'}, f"导出控制器信息失败: {str(e)}")
+            return {'CANCELLED'}
 
         self.report({'INFO'}, f"Controller info exported to {self.filepath}")
         return {'FINISHED'}
@@ -318,12 +339,19 @@ class FRET_DANCE_OT_import_info(Operator, ImportHelper):
 
         try:
             # 导入控制器信息
-            base_state.import_controller_info(self.filepath)
-        except Exception:
-            self.report({'ERROR'}, "Import Controller Info Error")
+            result = base_state.import_controller_info(self.filepath)
+        except Exception as e:
+            self.report({'ERROR'}, f"Import Controller Info Error: {str(e)}")
             return {'CANCELLED'}
 
-        self.report({'INFO'}, f"Controller info imported from {self.filepath}")
+        warnings = result.get('warnings') if isinstance(result, dict) else None
+        if warnings:
+            preview = '；'.join(warnings[:3])
+            suffix = f' 等{len(warnings)}项' if len(warnings) > 3 else ''
+            self.report(
+                {'WARNING'}, f"Controller info imported from {self.filepath}，但部分数据被跳过: {preview}{suffix}")
+        else:
+            self.report({'INFO'}, f"Controller info imported from {self.filepath}")
         return {'FINISHED'}
 
 
@@ -348,7 +376,7 @@ class FRET_DANCE_OT_select_animation_file(Operator, ImportHelper):
 
         # 验证JSON文件结构
         try:
-            with open(self.filepath, 'r') as f:
+            with open(self.filepath, 'r', encoding='utf-8') as f:
                 data = json.load(f)
 
             # 检查必需的键是否存在
@@ -410,22 +438,27 @@ class FRET_DANCE_OT_generate_left_hand_animation(Operator):
 
         try:
             # 读取配置文件
-            with open(config_path, 'r') as f:
+            with open(config_path, 'r', encoding='utf-8') as f:
                 config = json.load(f)
+
+            left_file = config.get('left_hand_animation_file')
+            if not left_file or not os.path.exists(left_file):
+                self.report(
+                    {'WARNING'}, "Left hand animation file not found or specified")
+                return {'CANCELLED'}
 
             # 清除左手现有关键帧
             clear_all_keyframe("Left_Hand_Controllers")
 
             # 应用左手动画数据
-            if 'left_hand_animation_file' in config and os.path.exists(config['left_hand_animation_file']):
-                animate_hand(config['left_hand_animation_file'])
+            stats = animate_hand(left_file)
+            warning = _format_stats_warning(stats)
+            if warning:
                 self.report(
-                    {'INFO'}, "Left hand animation generation completed")
+                    {'WARNING'}, f"Left hand animation generation completed partially: {warning}")
             else:
                 self.report(
-                    {'WARNING'}, "Left hand animation file not found or specified")
-                return {'CANCELLED'}
-
+                    {'INFO'}, "Left hand animation generation completed")
             return {'FINISHED'}
 
         except Exception as e:
@@ -452,23 +485,27 @@ class FRET_DANCE_OT_generate_right_hand_animation(Operator):
 
         try:
             # 读取配置文件
-            with open(config_path, 'r') as f:
+            with open(config_path, 'r', encoding='utf-8') as f:
                 config = json.load(f)
+
+            right_file = config.get('right_hand_animation_file')
+            if not right_file or not os.path.exists(right_file):
+                self.report(
+                    {'WARNING'}, "Right hand animation file not found or specified")
+                return {'CANCELLED'}
 
             # 清除右手现有关键帧
             clear_all_keyframe("Right_Hand_Controllers")
 
             # 应用右手动画数据
-            if 'right_hand_animation_file' in config and os.path.exists(config['right_hand_animation_file']):
-                animate_hand(
-                    config['right_hand_animation_file'])
+            stats = animate_hand(right_file)
+            warning = _format_stats_warning(stats)
+            if warning:
                 self.report(
-                    {'INFO'}, "Right hand animation generation completed")
+                    {'WARNING'}, f"Right hand animation generation completed partially: {warning}")
             else:
                 self.report(
-                    {'WARNING'}, "Right hand animation file not found or specified")
-                return {'CANCELLED'}
-
+                    {'INFO'}, "Right hand animation generation completed")
             return {'FINISHED'}
 
         except Exception as e:
@@ -495,21 +532,25 @@ class FRET_DANCE_OT_generate_string_animation(Operator):
 
         try:
             # 读取配置文件
-            with open(config_path, 'r') as f:
+            with open(config_path, 'r', encoding='utf-8') as f:
                 config = json.load(f)
 
-            clear_string_animation()
-
-            # 应用弦动画数据
-            if 'guitar_string_recorder_file' in config and os.path.exists(config['guitar_string_recorder_file']):
-                animate_string(
-                    config['guitar_string_recorder_file'])
-                self.report({'INFO'}, "String animation generation completed")
-            else:
+            string_file = config.get('guitar_string_recorder_file')
+            if not string_file or not os.path.exists(string_file):
                 self.report(
                     {'WARNING'}, "String animation file not found or specified")
                 return {'CANCELLED'}
 
+            clear_string_animation()
+
+            # 应用弦动画数据
+            stats = animate_string(string_file)
+            warning = _format_stats_warning(stats)
+            if warning:
+                self.report(
+                    {'WARNING'}, f"String animation generation completed partially: {warning}")
+            else:
+                self.report({'INFO'}, "String animation generation completed")
             return {'FINISHED'}
 
         except Exception as e:
@@ -536,50 +577,82 @@ class FRET_DANCE_OT_generate_all_animation(Operator):
 
         try:
             # 读取配置文件
-            with open(config_path, 'r') as f:
+            with open(config_path, 'r', encoding='utf-8') as f:
                 config = json.load(f)
-
-            # 清除所有现有关键帧
-            clear_all_keyframe("Left_Hand_Controllers")
-            clear_all_keyframe("Right_Hand_Controllers")
-            clear_string_animation()
-
-            # 应用所有动画数据
-            success_count = 0
-
-            if 'left_hand_animation_file' in config and os.path.exists(config['left_hand_animation_file']):
-                animate_hand(config['left_hand_animation_file'])
-                success_count += 1
-            else:
-                self.report(
-                    {'WARNING'}, "Left hand animation file not found or specified")
-
-            if 'right_hand_animation_file' in config and os.path.exists(config['right_hand_animation_file']):
-                animate_hand(
-                    config['right_hand_animation_file'])
-                success_count += 1
-            else:
-                self.report(
-                    {'WARNING'}, "Right hand animation file not found or specified")
-
-            if 'guitar_string_recorder_file' in config and os.path.exists(config['guitar_string_recorder_file']):
-                animate_string(
-                    config['guitar_string_recorder_file'])
-                success_count += 1
-            else:
-                self.report(
-                    {'WARNING'}, "String animation file not found or specified")
-
-            if success_count > 0:
-                self.report({'INFO'}, "All animations generation completed")
-                return {'FINISHED'}
-            else:
-                self.report({'ERROR'}, "No animation files found or specified")
-                return {'CANCELLED'}
-
         except Exception as e:
-            self.report({'ERROR'}, f"Failed to generate animations: {str(e)}")
+            self.report(
+                {'ERROR'}, f"Failed to read animation config: {str(e)}")
             return {'CANCELLED'}
+
+        left_file = config.get('left_hand_animation_file')
+        right_file = config.get('right_hand_animation_file')
+        string_file = config.get('guitar_string_recorder_file')
+        has_left = bool(left_file) and os.path.exists(left_file)
+        has_right = bool(right_file) and os.path.exists(right_file)
+        has_string = bool(string_file) and os.path.exists(string_file)
+
+        if not (has_left or has_right or has_string):
+            self.report({'ERROR'}, "No animation files found or specified")
+            return {'CANCELLED'}
+
+        success_count = 0
+        warnings_parts = []
+
+        # 先确认文件存在再清除对应关键帧，各项动画互不阻塞
+        if has_left:
+            try:
+                clear_all_keyframe("Left_Hand_Controllers")
+                stats = animate_hand(left_file)
+                success_count += 1
+                warning = _format_stats_warning(stats)
+                if warning:
+                    warnings_parts.append(f"Left hand: {warning}")
+            except Exception as e:
+                warnings_parts.append(f"Left hand failed: {e}")
+        else:
+            self.report(
+                {'WARNING'}, "Left hand animation file not found or specified")
+
+        if has_right:
+            try:
+                clear_all_keyframe("Right_Hand_Controllers")
+                stats = animate_hand(right_file)
+                success_count += 1
+                warning = _format_stats_warning(stats)
+                if warning:
+                    warnings_parts.append(f"Right hand: {warning}")
+            except Exception as e:
+                warnings_parts.append(f"Right hand failed: {e}")
+        else:
+            self.report(
+                {'WARNING'}, "Right hand animation file not found or specified")
+
+        if has_string:
+            try:
+                clear_string_animation()
+                stats = animate_string(string_file)
+                success_count += 1
+                warning = _format_stats_warning(stats)
+                if warning:
+                    warnings_parts.append(f"String: {warning}")
+            except Exception as e:
+                warnings_parts.append(f"String failed: {e}")
+        else:
+            self.report(
+                {'WARNING'}, "String animation file not found or specified")
+
+        if success_count > 0:
+            if warnings_parts:
+                self.report(
+                    {'WARNING'}, f"All animations generation completed with warnings: {'; '.join(warnings_parts)}")
+            else:
+                self.report({'INFO'}, "All animations generation completed")
+            return {'FINISHED'}
+
+        detail = '; '.join(warnings_parts) if warnings_parts else 'unknown error'
+        self.report(
+            {'ERROR'}, f"Failed to generate animations: {detail}")
+        return {'CANCELLED'}
 
 
 class FRET_DANCE_PT_main_panel(Panel):
@@ -690,7 +763,6 @@ def register():
             ('P1', "P1", "Position 1"),
             ('P2', "P2", "Position 2"),
             ('P3', "P3", "Position 3"),
-            ('P4', "P4", "Position 4")
         ],
         default='P0'
     )
@@ -726,7 +798,7 @@ def register():
 
     bpy.types.Scene.fret_dance_one_click_record_states = BoolProperty(
         name="记录基准状态",
-        description="一键初始化时，将当前控制器姿态记录为所有左手组合(P0~P4 × Normal/Outer/Inner/Barre，跳过无效组合)和右手3个状态的基准状态。注意: 重复运行会用当前姿态覆盖已记录的状态数据，仅更新Fret点时可取消勾选",
+        description="一键初始化时，将当前控制器姿态记录为所有左手组合(P0~P3 × Normal/Outer/Inner/Barre，跳过无效组合)和右手3个状态的基准状态。注意: 重复运行会用当前姿态覆盖已记录的状态数据，仅更新Fret点时可取消勾选",
         default=True
     )
 

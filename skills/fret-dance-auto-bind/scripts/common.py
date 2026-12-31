@@ -378,8 +378,7 @@ def expected_objects(base_state):
         "right_hand_rotation_recorders",
     ):
         mapping.update(getattr(base_state, attr))
-    # P4 记录器早已废弃（动画只用 P0~P3），旧文件里没有属正常
-    return {label: name for label, name in mapping.items() if "P4" not in name}
+    return mapping
 
 
 def vec_text(vector, digits=4):

@@ -247,7 +247,7 @@ Blender 插件 (src/fret_dance_addon)
   - `mmd2blender.py`：MMD 骨架改造（MCH/Tar 骨骼、IK 与约束）；
   - `make_animation.py`：读取动画 JSON 写入关键帧/形态键，以及清理关键帧；
   - `add_wave.py`、`tools/*.py`：辅助脚本（波浪约束、导出、DAZ 绑定、口型等），不参与主流程。
-- **场景集合与对象类型**：`addons` 下分 `Controllers/{Left,Right}_Hand_Controllers` 与 `Recorders/{Left,Right}_Hand_Recorders`、`Recorders/Guidelines`；定位点在 `GuitarPoints`。位置控制器为立方体、旋转控制器为圆锥，位置记录器为空物体球体、旋转记录器为圆锥空物体，辅助线为单箭头；`Fret_P0~P3` 只创建 4 个，`setup_all_objects()` 会删除残留的 `Fret_P4`。
+- **场景集合与对象类型**：`addons` 下分 `Controllers/{Left,Right}_Hand_Controllers` 与 `Recorders/{Left,Right}_Hand_Recorders`、`Recorders/Guidelines`；定位点在 `GuitarPoints`。位置控制器为立方体、旋转控制器为圆锥，位置记录器为空物体球体、旋转记录器为圆锥空物体，辅助线为单箭头；`Fret_P0~P3` 只创建 4 个（左手 `P4` 已彻底移除），`setup_all_objects()` 会清理旧场景残留的 `Fret_P4` / `*_P4_*` 记录器物体。
 - **控制器/记录器命名**：左手 `H_L`、`HP_L`、`T_L`、`TP_L`、`I_L`、`M_L`、`R_L`、`P_L`；右手 `H_R`、`HP_R`、`T_R`、`TP_R`、`I_R`、`M_R`、`R_R`、`P_R`（电吉他只创建 `T_R`）；旋转 `H_rotation_L`/`H_rotation_R`。记录器键由 `状态名_位置_控制器名` 小写组成，值为 `状态_位置_控制器名`（如 `Normal_P0_H_R`、`p0`、`tp0`、`i0`、`a0`、`ch0`、`Normal_Pend_HP_R`）；旋转记录器为 `Normal_P3_H_rotation_R`、`Normal_Pend_H_rotation_R`、`Normal_P0_H_rotation_R` 等。
 - **Set/Load 传输**：`copy_transfer()` 位置按**世界坐标** `matrix_world.translation` 复制（兼容控制器挂在其他控制器/角色骨骼下的情况），写入记录器前先解锁 `lock_location`/`lock_rotation`；旋转按 `rotation_mode` 复制四元数或欧拉角，模式不同时先统一切换模式；无效组合（P0/P2 + Inner、P1/P3 + Outer）直接跳过并返回 False。
 - **绑定到吉他 `bind_guitar_objects()`**：收集 `GUITAR_CONTROLLER_NAMES`（不含 `HP_*`/`TP_*`，它们挂角色骨骼）、所有 `S*_F*`/`S*_Right` 定位点以及全部记录器；先快照全部世界矩阵，再逐个挂父级并令 `matrix_parent_inverse` 为单位阵、恢复世界矩阵（重复绑定时会原地修正非单位逆矩阵）；已挂在其他控制器下的子控制器跳过，随父级一起跟随；解绑恢复世界位置。

@@ -46,7 +46,7 @@ def leftHand2Animation(avatar: str, recorder: str, animation_json_path: str, FPS
 
     data_for_animation = []
 
-    with open(recorder, "r") as f:
+    with open(recorder, "r", encoding="utf-8") as f:
         handDicts = json.load(f)
 
     # 初始化状态
@@ -140,7 +140,7 @@ def leftHand2Animation(avatar: str, recorder: str, animation_json_path: str, FPS
         for frame_data in frames_to_insert:
             data_for_animation.append(frame_data)
 
-    with open(animation_json_path, "w") as f:
+    with open(animation_json_path, "w", encoding="utf-8") as f:
         json.dump(data_for_animation, f)
 
 
@@ -311,7 +311,7 @@ def create_rest_state(beat_state, press_distance, finger_index_set_need_to_chang
 
 
 def addPitchwheel(left_hand_recorder_file: str, pitch_wheel_map: list):
-    with open(left_hand_recorder_file, "r") as f:
+    with open(left_hand_recorder_file, "r", encoding="utf-8") as f:
         data = json.load(f)
 
     if not data:
@@ -364,7 +364,7 @@ def addPitchwheel(left_hand_recorder_file: str, pitch_wheel_map: list):
         new_data.append(make_insert_item(data[-1], events[event_index]))
         event_index += 1
 
-    with open(left_hand_recorder_file, "w") as f:
+    with open(left_hand_recorder_file, "w", encoding="utf-8") as f:
         json.dump(new_data, f, indent=4)
 
 
@@ -556,7 +556,7 @@ def rightHand2Animation(avatar: str, recorder: str, animation: str, FPS: int, ma
     elapsed_frame = int(FPS / 15)
     avatar_data = load_avatar_data(avatar)
 
-    with open(recorder, "r") as f:
+    with open(recorder, "r", encoding="utf-8") as f:
         handDicts = json.load(f)
         hand_count = len(handDicts)
 
@@ -602,7 +602,7 @@ def rightHand2Animation(avatar: str, recorder: str, animation: str, FPS: int, ma
                     "fingerInfos": ready,
                 })
 
-    with open(animation, "w") as f:
+    with open(animation, "w", encoding="utf-8") as f:
         json.dump(data_for_animation, f)
 
 
@@ -612,7 +612,7 @@ def ElectronicRightHand2Animation(avatar: str, right_hand_recorder_file: str, ri
     # 这里是计算拨弦需要保持的时间
     elapsed_frame = FPS / 15.0
 
-    with open(right_hand_recorder_file, "r") as f:
+    with open(right_hand_recorder_file, "r", encoding="utf-8") as f:
         handDicts = json.load(f)
 
         for i in range(len(handDicts)):
@@ -670,7 +670,7 @@ def ElectronicRightHand2Animation(avatar: str, right_hand_recorder_file: str, ri
                     "fingerInfos": played
                 })
 
-    with open(right_hand_animation_file, "w") as f:
+    with open(right_hand_animation_file, "w", encoding="utf-8") as f:
         json.dump(data_for_animation, f, indent=4)
 
 
@@ -840,7 +840,7 @@ def twiceLerpBarreHand(
 
 def animated_guitar_string(left_recorder: str, string_recorder: str, FPS: int) -> None:
     elapsed_frame = FPS / 8.0
-    with open(left_recorder, "r") as f:
+    with open(left_recorder, "r", encoding="utf-8") as f:
         handDicts = json.load(f)
 
     data_for_animation = []
@@ -904,5 +904,5 @@ def animated_guitar_string(left_recorder: str, string_recorder: str, FPS: int) -
                 }
                 data_for_animation.append(middle)
 
-    with open(string_recorder, "w") as f:
+    with open(string_recorder, "w", encoding="utf-8") as f:
         json.dump(data_for_animation, f, indent=4)

@@ -101,7 +101,7 @@ See the "Output File System" section of [docs/architecture.md](docs/architecture
 - **Pitch bend**: same tick keeps the last event; events coinciding with a pose are written directly, otherwise inserted in `[current_tick, next_tick)`.
 - **Reproducibility**: `--seed` applies to `random.Random` (note simplification), `np.random.default_rng` (left-hand jitter) and `np.random.seed` (legacy right-hand positioning).
 - **Avatar data format**: `load_avatar_data` must detect the format before normalization; when `supports_barre` is False, barre is disabled automatically with a warning.
-- **Add-on object protocol**: `Fret_P0` = string 1 fret 1, `Fret_P1` = lowest string fret 1, `Fret_P2` = string 1 fret 12, `Fret_P3` = lowest string fret 12; `HP/TP` are IK pole targets, excluded from guitar binding and not moved by One-Click Init when already attached to the character; `Fret_P4` is deprecated and deleted in `setup_all_objects`.
+- **Add-on object protocol**: `Fret_P0` = string 1 fret 1, `Fret_P1` = lowest string fret 1, `Fret_P2` = string 1 fret 12, `Fret_P3` = lowest string fret 12; `HP/TP` are IK pole targets, excluded from guitar binding and not moved by One-Click Init when already attached to the character; Left-hand `P4` is fully removed (only `Fret_P0~P3` and 12 left-hand state combinations exist); `setup_all_objects()` deletes any legacy `Fret_P4` / `*_P4_*` recorder objects.
 - **Binding invariant**: `bind_guitar_objects` snapshots all world matrices first; the parent `matrix_parent_inverse` must be identity; sub-controllers already parented under other controllers are skipped (they follow their parent).
 
 ## Where to Make Common Changes

@@ -680,7 +680,7 @@ def export_controller_info(file_name: str) -> None:
 
     data = json.dumps(result, default=list, indent=4)
 
-    with open(file_name, 'w') as f:
+    with open(file_name, 'w', encoding='utf-8') as f:
         f.write(data)
         print(f'Exported to {file_name}')
 

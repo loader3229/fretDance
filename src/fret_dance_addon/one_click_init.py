@@ -375,7 +375,7 @@ def record_base_states(base_state: BaseState, right_hand_locations: dict = None,
                        use_fret_anchors: bool = False) -> dict:
     """
     将当前控制器姿态记录为所有左右手基准状态（Set）。
-    左手: P0~P4 × Normal/Outer/Inner/Barre（跳过无效组合）
+    左手: P0~P3 × Normal/Outer/Inner/Barre（跳过无效组合）
     右手: Low/End/High 三个状态；提供right_hand_locations时先把右手控制器摆到对应期望位置再记录；
     right_hand_locations为None（定位点缺失，右手控制器未摆到吉他上）时跳过右手记录，
     避免把未摆放的占位姿态写入右手记录器

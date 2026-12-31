@@ -55,7 +55,7 @@ blender -b <模型.blend> --factory-startup -P skills/fret-dance-auto-bind/scrip
 | 左手控制器 | `H_L` `HP_L` `T_L` `TP_L` | [base_states.py](../../src/fret_dance_addon/base_states.py#L45-L55) |
 | 右手控制器 | `H_R` `HP_R` `T_R` `TP_R` `I_R` `M_R` `R_R` `P_R` | 同上（电吉他只有 `T_R`） |
 | 手掌旋转 | `H_rotation_L` `H_rotation_R` | [base_states.py](../../src/fret_dance_addon/base_states.py#L57-L61) |
-| 指板记录器 | `Fret_P0` ~ `Fret_P3`（不创建 `Fret_P4`） | [one_click_init.py](../../src/fret_dance_addon/one_click_init.py#L87-L93) |
+| 指板记录器 | `Fret_P0` ~ `Fret_P3`（`BasePositions` 仅 P0~P3，无 `Fret_P4`） | [base_states.py](../../src/fret_dance_addon/base_states.py#L86-L89) |
 | 状态记录器 | `Normal_P0_H_R`、`p0`、`i0` 等（由 `BaseState` 生成） | [base_states.py](../../src/fret_dance_addon/base_states.py#L96-L156) |
 | 定位点 | `S{弦}_F{品}`、`S{弦}_Right` | [one_click_init.py](../../src/fret_dance_addon/one_click_init.py#L34-L41) |
 | MMD 改造产物 | `MCH_腕/.L`、`MCH_ひじ/.L`、`Tar_肩/.L`、`Tar_手首/.L` | [mmd2blender.py](../../src/fret_dance_addon/mmd2blender.py) |
@@ -112,7 +112,7 @@ bind_guitar_objects(guitar, bind=True)
 | 项目 | 判据 | 容差 |
 | --- | --- | --- |
 | 定位点几何 | `validate_guitar_points()` 返回 `None`（不重合、不反向、不共线、跨弦比例合理） | 精确 |
-| 控制器/记录器齐全 | `BaseState` 里列出的控制器与记录器全部存在（`P4` 记录器已废弃，不检查） | 精确 |
+| 控制器/记录器齐全 | `BaseState` 里列出的控制器与记录器全部存在（`P4` 已彻底移除，不在列表中） | 精确 |
 | 子父子关系 | `H_rotation_L→H_L`、`H_rotation_R→H_R`、`I_R/M_R→T_R`、`R_R/P_R→H_R` | 精确 |
 | IK 轴心挂骨骼 | `HP_L/TP_L/HP_R/TP_R` 的 `parent_type == 'BONE'`，骨骼名 `Tar_肩.L`/`Tar_手首.L`/`Tar_肩.R`/`Tar_手首.R` | 精确 |
 | 绑定关系 | `collect_guitar_binding_objects()` 中每个可绑对象的 `parent` 是吉他物体（`HP/TP` 不在此列） | 精确 |
@@ -199,11 +199,11 @@ bind_guitar_objects(guitar, bind=True)
 10. **批量改父级要先快照世界矩阵**：修正父级会瞬时改变所有子级的世界矩阵，逐条 `obj.matrix_world` 会读到中间值。`bind_guitar_objects` 现在先对全部对象做世界矩阵快照，再逐个用快照值挂父级，并在每次赋值后 `view_layer.update()`；否则子控制器（如 `H_rotation_R`）会被挪到几十厘米外。
 11. **旋转跟随不能用"平移增量相等"判断**：刚性旋转下，离吉他原点越远的孩子平移量越大。`parent_bone_follow_test` 改为用 `new_guitar × old_guitar⁻¹ × 旧世界矩阵` 对比。
 12. **记录基准状态会把手控制器留在最后一个状态**：`one_click_initialize(record_states=True)` 会依次把右手控制器摆到 `0/end/3` 再采样，结束后不还原，导致记录完手部对齐反而 FAIL。`setup.py` 现在在记录前快照手部控制器、记录后恢复。
-13. **基准状态不能跨模型复制**：记录器存的是相对父级（吉他）的局部变换，和模型手长/吉他位置绑定。香澄、多惠只能用来核对"16 组左手 + 3 个右手状态"这类结构，数值不能直接搬。
+13. **基准状态不能跨模型复制**：记录器存的是相对父级（吉他）的局部变换，和模型手长/吉他位置绑定。香澄、多惠只能用来核对"12 组左手 + 3 个右手状态"这类结构，数值不能直接搬。
 14. **吉他常是「网格 → 背带骨架 → 根空物体」的链**：`guitar_attachment()` 会沿父级链向上找第一个骨骼挂接。要跟随角色时，把**根空物体**（如 `Strandberg Boden`）骨挂到 `上半身`，保留世界变换即可；不要直接骨挂网格，否则会和背带骨架的 Armature 修改器叠加。
 15. **手臂 IK 的 `chain_count` 必须是 3**：香澄、多惠的 `MCH_ひじ.L/R` IK 都是 `chain_count=3`（肘 → 上臂 → 肩）；若旧文件是 2，肩不参与 IK，表现为手臂旋转/手肘方向不对。`verify.py` 已加「手臂 IK 链」检查。
 16. **定位点的跨弦比例阈值是 50%**：0 品（弦枕）到 12 品，跨弦间距天然变宽（30~40% 正常，例如 32mm→43mm）。原 30% 阈值会把正确摆放误判为放错弦，已放宽到 50%。
-17. **左手腕基准状态必须随 Fret 锚点变化**：动画端用 16 组状态做双线性插值来移动左手，若 P0~P3 都录成同一姿态，手不会沿琴颈移动。一键初始化记录每个 P 前会平移整套左手控制器，使 `I_L`（食指尖）对准 `Fret_P0~P3`，与香澄/多惠一致（实测食指尖误差 0mm）。右手 `H_R` 本来就按右手定位点摆放，无需额外处理。
+17. **左手腕基准状态必须随 Fret 锚点变化**：动画端用 12 组状态做双线性插值来移动左手，若 P0~P3 都录成同一姿态，手不会沿琴颈移动。一键初始化记录每个 P 前会平移整套左手控制器，使 `I_L`（食指尖）对准 `Fret_P0~P3`，与香澄/多惠一致（实测食指尖误差 0mm）。右手 `H_R` 本来就按右手定位点摆放，无需额外处理。
 
 ## 待确认
 

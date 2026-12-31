@@ -122,7 +122,7 @@ class HandPoseRecorder():
         print(
             f"同帧音符合并统计: 共 {len(handsDict)} 条记录，合并同帧记录 {merged_count} 条")
 
-        with open(jsonFilePath, 'w') as f:
+        with open(jsonFilePath, 'w', encoding='utf-8') as f:
             json.dump(handsDict, f, indent=4)
 
 
@@ -161,7 +161,7 @@ class RightHandRecorder():
                 "rightHand": handInfo
             })
 
-        with open(jsonFilePath, 'w') as f:
+        with open(jsonFilePath, 'w', encoding='utf-8') as f:
             json.dump(handsDict, f, indent=4)
 
     def output(self):

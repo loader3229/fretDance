@@ -161,26 +161,68 @@ def clear_all_keyframe(collection_name=None, exclude_names=None):
 
 def animate_hand(animation_file: str):
     # 读取json文件
-    with open(animation_file, "r") as f:
+    with open(animation_file, "r", encoding="utf-8") as f:
         handDicts = json.load(f)
 
-        # 将所有的帧存储在一个列表中
-        frames = [int(hand["frame"]) for hand in handDicts]
+    if not isinstance(handDicts, list):
+        raise ValueError(f"动画数据格式错误（应为列表）: {animation_file}")
 
-        for i in range(len(frames)):
-            frame = frames[i]
-            fingerInfos = handDicts[i]["fingerInfos"]
+    missing_objects = set()
+    failed_objects = {}
+    total_values = 0
+    written_values = 0
 
-            # 将blender时间帧设置到frame
-            bpy.context.scene.frame_set(frame)
-            insert_values(fingerInfos)
+    # 将所有的帧存储在一个列表中
+    frames = [int(hand["frame"]) for hand in handDicts]
+
+    for i in range(len(frames)):
+        frame = frames[i]
+        fingerInfos = handDicts[i]["fingerInfos"]
+
+        # 将blender时间帧设置到frame
+        bpy.context.scene.frame_set(frame)
+        total_values += len(fingerInfos)
+        written_values += insert_values(fingerInfos, missing_objects, failed_objects)
+
+    if missing_objects:
+        print(f"警告: 以下控制器物体在场景中不存在，已跳过其动画: {', '.join(sorted(missing_objects))}")
+    if failed_objects:
+        detail = "; ".join(f"{name}: {error}" for name, error in sorted(failed_objects.items()))
+        print(f"警告: 以下控制器写入关键帧失败: {detail}")
+
+    # 所有控制器都找不到/写入失败时不再静默成功，直接报错
+    if total_values > 0 and written_values == 0:
+        if missing_objects:
+            raise RuntimeError(
+                f"动画数据中的所有控制器在场景中都不存在: {', '.join(sorted(missing_objects))}")
+        raise RuntimeError("所有控制器的动画关键帧写入均失败")
+
+    return {
+        'frames': len(frames),
+        'written': written_values,
+        'missing': sorted(missing_objects),
+        'failed': failed_objects,
+    }
 
 
-def insert_values(fingerInfos):
-    # 设置每个controller的值
+def insert_values(fingerInfos, missing_objects=None, failed_objects=None):
+    """
+    设置每个controller的值
+
+    返回成功写入的控制器数量；找不到物体或写入失败会记录到
+    missing_objects / failed_objects 中，未传入时打印警告，不再静默忽略
+    """
+    written = 0
     for fingerInfo in fingerInfos:
+        obj = bpy.data.objects.get(fingerInfo)
+        if obj is None:
+            if missing_objects is not None:
+                missing_objects.add(fingerInfo)
+            else:
+                print(f"警告: 场景中找不到物体 {fingerInfo}，跳过该控制器的动画")
+            continue
+
         try:
-            obj = bpy.data.objects[fingerInfo]
             value = fingerInfos[fingerInfo]
             if "rotation" in fingerInfo:
                 # 检查value是欧拉角(3个元素)还是四元数(4个元素)，统一转为四元数旋转模式：
@@ -196,8 +238,13 @@ def insert_values(fingerInfos):
                 value = mathutils.Vector(value)
                 obj.location = value
                 obj.keyframe_insert(data_path="location")
-        except Exception:
-            pass
+            written += 1
+        except Exception as e:
+            if failed_objects is not None:
+                failed_objects.setdefault(fingerInfo, str(e))
+            else:
+                print(f"警告: 为 {fingerInfo} 写入关键帧失败: {e}")
+    return written
 
 
 def animate_string(string_recorder: str):
@@ -206,6 +253,13 @@ def animate_string(string_recorder: str):
     guitar_obj = bpy.data.objects.get(guitar_name, None)
     if not guitar_obj:
         guitar_obj = bpy.data.objects.get(bass_name, None)
+
+    # 先读取json文件，校验通过后再修改场景（避免文件异常时已经改动了形态键）
+    with open(string_recorder, "r", encoding="utf-8") as f:
+        stringDicts = json.load(f)
+
+    if not isinstance(stringDicts, list):
+        raise ValueError(f"弦动画数据格式错误（应为列表）: {string_recorder}")
 
     # 判断模型类型：分离式（弦和吉他分开）还是合并式（弦和吉他合并）
     model_type = "merged"  # 默认为合并式
@@ -218,8 +272,11 @@ def animate_string(string_recorder: str):
             separate_strings[i] = string_obj
             model_type = "separate"  # 如果找到独立弦对象，则为分离式
 
-    # 读取json文件
-    bpy.context.scene.frame_set(0)  # 从第0帧开始动画，否则会出现插值问题
+    if model_type != "separate" and (guitar_obj is None or not guitar_obj.data.shape_keys):
+        raise RuntimeError("场景中未找到弦动画物体：既没有独立的 string0..stringN，也没有带形态键的 guitar/bass")
+
+    # 从第0帧开始动画，否则会出现插值问题
+    bpy.context.scene.frame_set(0)
 
     # 根据模型类型初始化shape key值
     if model_type == "separate":
@@ -230,64 +287,87 @@ def animate_string(string_recorder: str):
                 shape_key.keyframe_insert(data_path="value")
     else:
         # 合并式：处理吉他对象上的shape key
-        if guitar_obj and guitar_obj.data.shape_keys:
-            for shape_key in guitar_obj.data.shape_keys.key_blocks:
-                shape_key.value = 0
-                shape_key.keyframe_insert(data_path="value")
+        for shape_key in guitar_obj.data.shape_keys.key_blocks:
+            shape_key.value = 0
+            shape_key.keyframe_insert(data_path="value")
 
     print("model_type:", model_type)
 
-    with open(string_recorder, "r") as f:
-        stringDicts = json.load(f)
+    missing_strings = set()
+    failed_objects = {}
+    total_values = 0
+    written_values = 0
+    steps = len(stringDicts)
 
-        steps = len(stringDicts)
+    for i in range(steps):
+        item = stringDicts[i]
+        if item["frame"] is None:
+            continue
 
-        for i in range(steps):
-            item = stringDicts[i]
-            if item["frame"] is None:
-                continue
+        if i % 100 == 0:  # 每隔100步打印一次进度
+            print(f"processing step {i}/{steps}")
 
-            if i % 100 == 0:  # 每隔100步打印一次进度
-                print(f"processing step {i}/{steps}")
+        frame = int(item["frame"])
+        stringIndex = item["stringIndex"]
+        fret = item["fret"]
+        influence = item["influence"]
 
-            frame = int(item["frame"])
-            stringIndex = item["stringIndex"]
-            fret = item["fret"]
-            influence = item["influence"]
+        # 设置时间
+        bpy.context.scene.frame_set(frame)
 
-            # 设置时间
-            bpy.context.scene.frame_set(frame)
+        if model_type == "separate":
+            # 分离式模型处理
+            current_string = separate_strings.get(stringIndex, None)
+        else:
+            # 合并式模型处理
+            current_string = guitar_obj
 
-            if model_type == "separate":
-                # 分离式模型处理
-                current_string = separate_strings.get(stringIndex, None)
-            else:
-                # 合并式模型处理
-                current_string = guitar_obj
+        if current_string is None:
+            missing_strings.add(f"string{stringIndex}")
+            continue
 
-            if current_string:
-                # 新增功能：检查并设置自定义属性"is_vib"
-                if "is_vib" in current_string:
-                    current_string["is_vib"] = influence
-                    current_string.keyframe_insert(data_path='["is_vib"]')
+        total_values += 1
+        shape_key_name = f's{stringIndex}fret{fret}'
+        try:
+            # 新增功能：检查并设置自定义属性"is_vib"
+            if "is_vib" in current_string:
+                current_string["is_vib"] = influence
+                current_string.keyframe_insert(data_path='["is_vib"]')
 
-                shape_key_name = f's{stringIndex}fret{fret}'
-                current_shape_key = current_string.data.shape_keys.key_blocks.get(
-                    shape_key_name, None) if current_string.data.shape_keys else None
+            current_shape_key = current_string.data.shape_keys.key_blocks.get(
+                shape_key_name, None) if current_string.data.shape_keys else None
 
-                if current_shape_key:
-                    # 设置形状关键帧
-                    current_shape_key.value = influence
-                    current_shape_key.keyframe_insert(data_path="value")
-                else:
-                    biggest_shape_key_name = f's{stringIndex}fret20'
-                    if current_string.data.shape_keys:
-                        biggest_shape_key = current_string.data.shape_keys.key_blocks.get(
-                            biggest_shape_key_name, None)
-                        if biggest_shape_key:
-                            biggest_shape_key.value = influence
-                            biggest_shape_key.keyframe_insert(
-                                data_path="value")
+            if current_shape_key is None:
+                # 找不到对应品位的形态键时回退到最大品形态键，回退也失败则记录警告
+                biggest_shape_key = current_string.data.shape_keys.key_blocks.get(
+                    f's{stringIndex}fret20', None) if current_string.data.shape_keys else None
+                if biggest_shape_key is None:
+                    missing_strings.add(shape_key_name)
+                    continue
+                current_shape_key = biggest_shape_key
+
+            # 设置形状关键帧
+            current_shape_key.value = influence
+            current_shape_key.keyframe_insert(data_path="value")
+            written_values += 1
+        except Exception as e:
+            failed_objects.setdefault(f"{current_string.name}:{shape_key_name}", str(e))
+
+    if missing_strings:
+        print(f"警告: 以下弦物体/形态键在场景中不存在，已跳过: {', '.join(sorted(missing_strings))}")
+    if failed_objects:
+        detail = "; ".join(f"{name}: {error}" for name, error in sorted(failed_objects.items()))
+        print(f"警告: 以下弦动画写入关键帧失败: {detail}")
+
+    if total_values > 0 and written_values == 0:
+        raise RuntimeError("所有弦动画关键帧都未能写入（目标弦物体或形态键不存在）")
+
+    return {
+        'frames': steps,
+        'written': written_values,
+        'missing': sorted(missing_strings),
+        'failed': failed_objects,
+    }
 
 
 def clear_string_animation():

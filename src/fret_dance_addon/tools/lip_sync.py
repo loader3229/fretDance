@@ -72,7 +72,7 @@ def main(lip_sync_info_dir, mesh_name):
 
                 print(f'当前音频是：{audio_file_name}，开始时间点是：{audio_start_frame}')
 
-                with open(lip_sync_info_file, 'r') as f:
+                with open(lip_sync_info_file, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                     mouthCues = data['mouthCues']
 

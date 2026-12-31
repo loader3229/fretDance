@@ -302,7 +302,7 @@ def generateRightHandRecorder(item, rightHandRecordPool, current_recorder_num, p
 
 
 def update_right_hand_recorder_pool(left_hand_recorder_file, rightHandRecordPool, current_recorder_num, previous_recorder_num, max_string_index):
-    with open(left_hand_recorder_file, "r") as f:
+    with open(left_hand_recorder_file, "r", encoding="utf-8") as f:
         data = json.load(f)
         total_steps = len(data)
         current_recorder_num = 0
@@ -318,7 +318,7 @@ def update_right_hand_recorder_pool(left_hand_recorder_file, rightHandRecordPool
 
 def leftHand2ElectronicRightHand(left_hand_recorder_file, right_hand_recorder_file):
     result = []
-    with open(left_hand_recorder_file, "r") as f:
+    with open(left_hand_recorder_file, "r", encoding="utf-8") as f:
         data = json.load(f)
         total_steps = len(data)
 
@@ -345,7 +345,7 @@ def leftHand2ElectronicRightHand(left_hand_recorder_file, right_hand_recorder_fi
 
                 progress.update(1)
 
-    with open(right_hand_recorder_file, "w") as f:
+    with open(right_hand_recorder_file, "w", encoding="utf-8") as f:
         json.dump(result, f, indent=4)
 
 
@@ -414,9 +414,9 @@ def run_generation_pipeline(
             "请使用 -t/--tracks 指定包含音符的轨道，例如 -t 1。"
         )
 
-    with open(notes_map_file, "w") as f:
+    with open(notes_map_file, "w", encoding="utf-8") as f:
         json.dump(notes_map, f, indent=4)
-    with open(messages_file, "w") as f:
+    with open(messages_file, "w", encoding="utf-8") as f:
         json.dump(messages, f, indent=4)
 
     if Path(midiFilePath).resolve().parent == MIDI_DIR.resolve():
@@ -537,7 +537,7 @@ def run_generation_pipeline(
         "left_hand_animation_file": str(left_hand_animation_file),
         "right_hand_animation_file": str(right_hand_animation_file),
     }
-    with open(animation_config_file, "w") as f:
+    with open(animation_config_file, "w", encoding="utf-8") as f:
         json.dump(animation_config, f, indent=4)
 
     return {
