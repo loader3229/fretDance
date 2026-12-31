@@ -236,6 +236,15 @@ class FRET_DANCE_OT_set_state(Operator):
             self.report({'ERROR'}, "Invalid right hand state")
             return {'CANCELLED'}
 
+        # 左手状态组合不存在时直接提示并取消，避免误以为设置成功
+        invalid_states = base_state.invalid_combinations.get(base_position, [])
+        if left_hand_state in invalid_states:
+            valid_states = ', '.join(
+                s.value for s in LeftHandStates if s not in invalid_states)
+            self.report(
+                {'WARNING'}, f"左手不存在 {base_position.value} + {left_hand_state.value} 状态，已取消（{base_position.value} 可选状态: {valid_states}）")
+            return {'CANCELLED'}
+
         # 设置左手状态
         base_state.transfer_left_hand_state(
             base_position, left_hand_state, direction="set")
@@ -270,6 +279,15 @@ class FRET_DANCE_OT_load_state(Operator):
 
         if right_hand_state is None:
             self.report({'ERROR'}, "Invalid right hand state")
+            return {'CANCELLED'}
+
+        # 左手状态组合不存在时直接提示并取消，避免误以为加载成功
+        invalid_states = base_state.invalid_combinations.get(base_position, [])
+        if left_hand_state in invalid_states:
+            valid_states = ', '.join(
+                s.value for s in LeftHandStates if s not in invalid_states)
+            self.report(
+                {'WARNING'}, f"左手不存在 {base_position.value} + {left_hand_state.value} 状态，已取消（{base_position.value} 可选状态: {valid_states}）")
             return {'CANCELLED'}
 
         # 加载左手状态
