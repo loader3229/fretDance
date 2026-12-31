@@ -1167,11 +1167,12 @@ class BaseState():
                             controller_name = parts[2].upper(
                             ) + '_' + parts[3] + '_' + parts[4].upper()  # 例如 H_rotation_L
 
-                            # 统一转换为四元数保存
-                            if obj.rotation_mode == 'QUATERNION':
-                                obj.rotation_quaternion = result['ROTATIONS'][controller_name][state_name][position_name]
-                            else:
-                                obj.rotation_euler = result['ROTATIONS'][controller_name][state_name][position_name]
+                            # 统一转为四元数旋转模式保存（旧数据为3元素欧拉角，直接写 rotation_euler 在 QUATERNION 模式下不生效）
+                            rotation = result['ROTATIONS'][controller_name][state_name][position_name]
+                            if len(rotation) == 3:
+                                rotation = mathutils.Euler(rotation, 'XYZ').to_quaternion()
+                            obj.rotation_mode = 'QUATERNION'
+                            obj.rotation_quaternion = rotation
                             rotation_loaded += 1
                     except KeyError as e:
                         print(f"警告: 缺少旋转数据键 {e}，跳过 {recorder_name}")
@@ -1208,11 +1209,12 @@ class BaseState():
                         parts = recorder_name.split('_')
                         position_name = parts[1]
 
-                        # 统一转换为四元数保存
-                        if obj.rotation_mode == 'QUATERNION':
-                            obj.rotation_quaternion = result['ROTATIONS']['H_rotation_R']['Normal'][position_name]
-                        else:
-                            obj.rotation_euler = result['ROTATIONS']['H_rotation_R']['Normal'][position_name]
+                        # 统一转为四元数旋转模式保存（旧数据为3元素欧拉角，直接写 rotation_euler 在 QUATERNION 模式下不生效）
+                        rotation = result['ROTATIONS']['H_rotation_R']['Normal'][position_name]
+                        if len(rotation) == 3:
+                            rotation = mathutils.Euler(rotation, 'XYZ').to_quaternion()
+                        obj.rotation_mode = 'QUATERNION'
+                        obj.rotation_quaternion = rotation
                         right_rotation_loaded += 1
                     except KeyError as e:
                         print(f"警告: 缺少右手旋转数据键 {e}，跳过 {recorder_name}")
@@ -1228,7 +1230,17 @@ class BaseState():
                 if guideline_name in bpy.data.objects:
                     try:
                         obj = bpy.data.objects[guideline_name]
-                        obj.location = result['RIGHT_HAND_LINES'][guideline_name]['location']
+                        guideline_data = result['RIGHT_HAND_LINES'][guideline_name]
+                        obj.location = guideline_data['location']
+                        # 恢复朝向：导出时的 vector 是局部 +Z 方向经旋转后的结果，
+                        # 取把 (0, 0, 1) 转到该方向的最小旋转，统一使用四元数旋转模式
+                        vector_data = guideline_data.get('vector')
+                        if vector_data is not None:
+                            vector = mathutils.Vector(vector_data)
+                            if vector.length > 0:
+                                obj.rotation_mode = 'QUATERNION'
+                                obj.rotation_quaternion = mathutils.Vector(
+                                    (0, 0, 1)).rotation_difference(vector.normalized())
                         guideline_loaded += 1
                     except KeyError as e:
                         print(f"警告: 缺少辅助线数据键 {e}，跳过 {guideline_name}")

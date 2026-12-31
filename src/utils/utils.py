@@ -201,28 +201,34 @@ def verifyValidCombination(combination: List[Dict[str, int]]) -> bool:
     return True
 
 
-def rotate_vector(euler_angles: list):
-    vector = np.array([1, 0, 0])
-    # 旋转值已经是弧度，无需转换
-    a = euler_angles[0]
-    b = euler_angles[1]
-    c = euler_angles[2]
+def euler_to_quaternion(euler_angles):
+    """
+    将 XYZ 欧拉角（弧度，顺序 [x, y, z]，与 Blender rotation_euler 一致）转为四元数 [w, x, y, z]
+    """
+    x, y, z = euler_angles[0], euler_angles[1], euler_angles[2]
+    cx, sx = np.cos(x / 2), np.sin(x / 2)
+    cy, sy = np.cos(y / 2), np.sin(y / 2)
+    cz, sz = np.cos(z / 2), np.sin(z / 2)
+    # 旋转矩阵顺序 R = Rz @ Ry @ Rx，与 Blender Euler('XYZ') 一致
+    return np.array([
+        cz * cy * cx + sz * sy * sx,
+        cz * cy * sx - sz * sy * cx,
+        cz * sy * cx + sz * cy * sx,
+        sz * cy * cx - cz * sy * sx,
+    ])
 
-    # 创建旋转矩阵
-    Rx = np.array([[1, 0, 0], [0, np.cos(a), -np.sin(a)],
-                   [0, np.sin(a), np.cos(a)]])
-    Ry = np.array([[np.cos(b), 0, np.sin(b)], [
-        0, 1, 0], [-np.sin(b), 0, np.cos(b)]])
-    Rz = np.array([[np.cos(c), -np.sin(c), 0],
-                   [np.sin(c), np.cos(c), 0], [0, 0, 1]])
 
-    # 修改旋转矩阵的计算顺序
-    R = np.dot(Rx, np.dot(Ry, Rz))
-
-    # 将旋转矩阵应用到向量上
-    rotated_vector = np.dot(R, vector)
-
-    return rotated_vector
+def rotation_to_quaternion(rotation):
+    """
+    将旋转值统一转为四元数 [w, x, y, z]：
+    4 元素视为四元数原样返回，3 元素视为 XYZ 欧拉角（弧度）转换
+    """
+    rotation = np.asarray(rotation, dtype=float)
+    if rotation.size == 4:
+        return rotation
+    if rotation.size == 3:
+        return euler_to_quaternion(rotation)
+    raise ValueError(f"不支持的旋转数据长度: {rotation.size}")
 
 
 def slerp(q1, q2, t):
@@ -264,6 +270,12 @@ def slerp(q1, q2, t):
 
     result = s1 * q1 + s2 * q2
     return result / linalg.norm(result)
+
+
+def interpolate_rotation(rotation_1, rotation_2, t):
+    """在两个旋转值之间插值：统一转为四元数后使用球面线性插值（slerp）"""
+    return slerp(rotation_to_quaternion(rotation_1),
+                 rotation_to_quaternion(rotation_2), t)
 
 
 def lerp_by_fret(fret: float, value_1: Any, value_12: Any) -> Any:
@@ -322,7 +334,7 @@ def getStringTouchPosition(H: np.ndarray, F: np.ndarray, N_quat: np.ndarray, P0:
 
     参数:
     H, F: 手掌和手指位置 (Vector)
-    N_quat: 手背法线方向的旋转四元数 (Quaternion) 或 欧拉角 (Euler)
+    N_quat: 手背法线方向：3 元素为方向向量，4 元素为旋转四元数（旋转基准向量 (0,0,1)）
     P0, P2: 最低音弦上的两个端点位置 (Vector)
     P1, P3: 最高音弦上的两个端点位置 (Vector)
     current_string_index: 当前弦的索引
@@ -354,6 +366,7 @@ def getStringTouchPosition(H: np.ndarray, F: np.ndarray, N_quat: np.ndarray, P0:
         # 确保方向向量单位化
         N_dir = N_dir / np.linalg.norm(N_dir)
     elif len(N_quat) == 3:
+        # 3 元素是直接的方向向量（不是欧拉角）
         N_dir = N_quat
     else:
         raise ValueError("N_quat参数长度错误")

@@ -167,7 +167,7 @@ Blender 插件 (src/fret_dance_addon)
 - **单帧左手姿态 `animatedLeftHand()`**：
   - 跳过 `fingerIndex == -1` 的空弦；`Open` 手指按弦序微调（`stringIndex > 2` 减 0.5，否则加 0.5）避免与按弦手指重叠；`Pressed` 且 `pitchwheel != 0` 时按 `pitchwheel / 8192` 沿弦方向偏移（推弦）；
   - 横按（`use_barre` 且 `fingerIndex == 1`）用 `twiceLerpBarreFingers()`，其余用 `twiceLerpFingers()`；`Open` 手指沿 `-normal` 抬起（小指 2 倍）；
-  - 手型插值 `twiceLerp()`：`hand_state = 小指弦索引 - 食指弦索引`，`hand_weight = |hand_state| / max_string_index`，`string_weight = 食指弦索引 / max_string_index`；`hand_state == 0` 在 Normal 的 P0/P2 与 P1/P3 插值结果间按弦序线性/球面插值；`> 0` 在 Normal 与 Outer 之间插值；`< 0` 在 Normal 与 Inner 之间插值；旋转数据长度为 4 时用四元数 `slerp`，长度为 3 时按欧拉角线性插值；
+  - 手型插值 `twiceLerp()`：`hand_state = 小指弦索引 - 食指弦索引`，`hand_weight = |hand_state| / max_string_index`，`string_weight = 食指弦索引 / max_string_index`；`hand_state == 0` 在 Normal 的 P0/P2 与 P1/P3 插值结果间按弦序线性/球面插值；`> 0` 在 Normal 与 Outer 之间插值；`< 0` 在 Normal 与 Inner 之间插值；旋转数据在加载时由 `avatar_adapter` 统一转为四元数 `[w, x, y, z]`（旧数据的 3 元素 XYZ 欧拉角自动转换），插值统一使用 `slerp`；
   - 横按手部（`H_L`/`HP_L`/`T_L`/`TP_L`/`H_rotation_L`）用 `twiceLerpBarreHand()`，弦权重为 `(stringIndex - 2) / (max_string_index - 2)`；
   - 输出 `fingerInfos` 包含 `I_L`、`M_L`、`R_L`、`P_L`、`H_L`、`HP_L`、`T_L`、`TP_L`、`H_rotation_L`。
 - **锚点双线性插值 `twiceLerpFingers()`**：
@@ -236,7 +236,7 @@ Blender 插件 (src/fret_dance_addon)
   - 辅助线：`H_line`/`I_line`/`R_line`/`T_line`、`string_move_direction`、`guitar_surface` 补齐到 `right_hand_normal_p0/p3`、`right_finger_direct_p0/p3`、`right_thumb_direct_p0/p3`、`T_line`；
   - 旋转：`H_rotation_R.Normal` 缺失 `P3`/`Pend` 时回退到 `P0`。
 - **横按可用性 `supports_barre()`**：`BARRE_LEFT_HAND_POSITIONS` 为非空字典且每个位置节点都含 `I_L` 才返回 True。
-- **导出的角色 JSON 主要结构**（由插件 `export_controller_info()` 生成）：`NORMAL_LEFT_HAND_POSITIONS`/`OUTER_LEFT_HAND_POSITIONS`/`INNER_LEFT_HAND_POSITIONS`/`BARRE_LEFT_HAND_POSITIONS`（按 `P0~P3` → 控制器名 `H_L/HP_L/T_L/TP_L/I_L/M_L/R_L/P_L` 存放位置）、`LEFT_FINGER_POSITIONS`（`P0~P3`）、`RIGHT_HAND_POSITIONS`（`Normal_P{0,end,3}_H_R/HP_R`、`p/tp/i/m/a/ch` 各状态、`pend`/`iend` 等）、`ROTATIONS`（`H_rotation_L` 的 `Normal/Outer/Inner/Barre`、`H_rotation_R` 的 `Normal`）、`RIGHT_HAND_LINES`（各辅助线 `vector` 与 `location`）。旋转按记录器当前 `rotation_mode` 导出为四元数或欧拉角（消费端按长度 4/3 自动识别）。
+- **导出的角色 JSON 主要结构**（由插件 `export_controller_info()` 生成）：`NORMAL_LEFT_HAND_POSITIONS`/`OUTER_LEFT_HAND_POSITIONS`/`INNER_LEFT_HAND_POSITIONS`/`BARRE_LEFT_HAND_POSITIONS`（按 `P0~P3` → 控制器名 `H_L/HP_L/T_L/TP_L/I_L/M_L/R_L/P_L` 存放位置）、`LEFT_FINGER_POSITIONS`（`P0~P3`）、`RIGHT_HAND_POSITIONS`（`Normal_P{0,end,3}_H_R/HP_R`、`p/tp/i/m/a/ch` 各状态、`pend`/`iend` 等）、`ROTATIONS`（`H_rotation_L` 的 `Normal/Outer/Inner/Barre`、`H_rotation_R` 的 `Normal`）、`RIGHT_HAND_LINES`（各辅助线 `vector` 与 `location`）。旋转按记录器当前 `rotation_mode` 导出为四元数或欧拉角（消费端按长度 4/3 自动识别，加载时由 `avatar_adapter` 统一转为四元数）。
 
 ### 3.10 Blender 插件实现（`src/fret_dance_addon/`）
 
@@ -251,7 +251,7 @@ Blender 插件 (src/fret_dance_addon)
 - **控制器/记录器命名**：左手 `H_L`、`HP_L`、`T_L`、`TP_L`、`I_L`、`M_L`、`R_L`、`P_L`；右手 `H_R`、`HP_R`、`T_R`、`TP_R`、`I_R`、`M_R`、`R_R`、`P_R`（电吉他只创建 `T_R`）；旋转 `H_rotation_L`/`H_rotation_R`。记录器键由 `状态名_位置_控制器名` 小写组成，值为 `状态_位置_控制器名`（如 `Normal_P0_H_R`、`p0`、`tp0`、`i0`、`a0`、`ch0`、`Normal_Pend_HP_R`）；旋转记录器为 `Normal_P3_H_rotation_R`、`Normal_Pend_H_rotation_R`、`Normal_P0_H_rotation_R` 等。
 - **Set/Load 传输**：`copy_transfer()` 位置按**世界坐标** `matrix_world.translation` 复制（兼容控制器挂在其他控制器/角色骨骼下的情况），写入记录器前先解锁 `lock_location`/`lock_rotation`；旋转按 `rotation_mode` 复制四元数或欧拉角，模式不同时先统一切换模式；无效组合（P0/P2 + Inner、P1/P3 + Outer）直接跳过并返回 False。
 - **绑定到吉他 `bind_guitar_objects()`**：收集 `GUITAR_CONTROLLER_NAMES`（不含 `HP_*`/`TP_*`，它们挂角色骨骼）、所有 `S*_F*`/`S*_Right` 定位点以及全部记录器；先快照全部世界矩阵，再逐个挂父级并令 `matrix_parent_inverse` 为单位阵、恢复世界矩阵（重复绑定时会原地修正非单位逆矩阵）；已挂在其他控制器下的子控制器跳过，随父级一起跟随；解绑恢复世界位置。
-- **关键帧写入 `make_animation.py`**：`animate_hand()` 逐帧 `frame_set` 并写入 `fingerInfos`——位置写 `location`，名称含 `rotation` 的按值长度写 `rotation_quaternion` 或 `rotation_euler`；`animate_string()` 查找名为 `guitar` 或 `bass` 的物体，若存在带形态键的独立 `string{i}` 物体则按分离式处理，否则在吉他本体上处理；形态键名为 `s{stringIndex}fret{fret}`（缺失时回退 `s{stringIndex}fret20`），并可选写入自定义属性 `is_vib`；`clear_string_animation()` 扫描 `s{i}fret20` 形态键清理；`clear_all_keyframe()` 对以 `Tar` 开头的物体只清 `location[2]` 与形态键，其余物体清空全部动画数据。
+- **关键帧写入 `make_animation.py`**：`animate_hand()` 逐帧 `frame_set` 并写入 `fingerInfos`——位置写 `location`，名称含 `rotation` 的统一转为四元数并写 `rotation_quaternion`（物体切换为 `QUATERNION` 模式，3 元素欧拉角按 XYZ 转四元数）；`animate_string()` 查找名为 `guitar` 或 `bass` 的物体，若存在带形态键的独立 `string{i}` 物体则按分离式处理，否则在吉他本体上处理；形态键名为 `s{stringIndex}fret{fret}`（缺失时回退 `s{stringIndex}fret20`），并可选写入自定义属性 `is_vib`；`clear_string_animation()` 扫描 `s{i}fret20` 形态键清理；`clear_all_keyframe()` 对以 `Tar` 开头的物体只清 `location[2]` 与形态键，其余物体清空全部动画数据。
 - **MMD 骨骼改造 `mmd2blender.py`**：为 `腕`/`ひじ` 创建 `MCH_腕`/`MCH_ひじ` 并调整父子；为 `親指/人指/中指/薬指/小指`（兼容半角/全角数字）创建 `MCH_` 复制骨骼；创建 `Tar_肩`/`Tar_手首`；`move_objs_to_bones()` 把 `H_*`/`H_rotation_*` 放到 `MCH_ひじ` 尾端、各手指控制器放到 `親指２/人指３/中指３/薬指３/小指３` 尾端，并把 `HP_*`/`TP_*` 骨骼父级到 `Tar_肩`/`Tar_手首`；`set_iks()` 给 `MCH_ひじ` 加链长 2 的手臂 IK（目标 `H_*`、极向 `HP_*`），给 `MCH_親指２` 等加链长 3 的手指 IK；另设置 `LOCKED_TRACK` 与 `COPY_ROTATION` 约束（`手首` 复制 `H_rotation_*`，`手捩` 局部复制 `手首` 的 Y 轴）。
 
 ## 4. 设计要点与约束

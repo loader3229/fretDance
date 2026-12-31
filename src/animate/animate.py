@@ -4,7 +4,7 @@ from numpy import array, linalg, cross
 from ..hand.LeftFinger import PRESSSTATE
 from ..hand.RightHand import calculateRightHandFingers, calculateRightPick
 from ..utils.avatar_adapter import load_avatar_data, supports_barre
-from ..utils.utils import lerp_by_fret, slerp
+from ..utils.utils import lerp_by_fret, rotation_to_quaternion, slerp
 from typing import Any
 
 
@@ -724,7 +724,6 @@ def twiceLerp(avatar_data: Any, hand_state: int, value: str, valueType: str, fre
     - hand_state > 0: 在Outer和Normal手型之间插值，插值权重为 hand_weight
     - hand_state < 0: 在Normal和Inner手型之间插值，插值权重为 hand_weight   
     """
-    normal_rotation_is_quaternion = False
     # 这个值其实相当于食指的索引除以最大弦的索引，它与hand_state一起，可以表达出当前手型的食指和小拇指的弦索引，并且可以在三种不同手型中进行插值计算
     string_weight = stringIndex / max_string_index
     hand_weight = abs(hand_state/max_string_index)
@@ -736,42 +735,37 @@ def twiceLerp(avatar_data: Any, hand_state: int, value: str, valueType: str, fre
         p2 = array(data_dict["P2"][value])
         p3 = array(data_dict["P3"][value])
     else:
+        # 旋转数据统一转为四元数 [w, x, y, z]（旧角色数据为 XYZ 欧拉角）
         data_dict = avatar_data["ROTATIONS"]['H_rotation_L']["Normal"]
-        p0 = array(data_dict["P0"])
-        p1 = array(data_dict["P1"])
-        p2 = array(data_dict["P2"])
-        p3 = array(data_dict["P3"])
+        p0 = rotation_to_quaternion(data_dict["P0"])
+        p1 = rotation_to_quaternion(data_dict["P1"])
+        p2 = rotation_to_quaternion(data_dict["P2"])
+        p3 = rotation_to_quaternion(data_dict["P3"])
 
-        # 检查是否为四元数（长度为4）或欧拉角（长度为3）
-        normal_rotation_is_quaternion = len(p0) == 4
-
+    is_rotation = valueType != "position"
     p_normal_fret_02 = lerp_by_fret(fret, p0, p2)
     p_normal_fret_13 = lerp_by_fret(fret, p1, p3)
 
     if hand_state == 0:
-        if normal_rotation_is_quaternion:
+        if is_rotation:
             p_final = slerp(p_normal_fret_02, p_normal_fret_13, string_weight)
         else:
-            # 其它情况无论是位置还是旋转值，都使用常规的线性插值
             p_final = p_normal_fret_02 + \
                 (p_normal_fret_13 - p_normal_fret_02) * string_weight
     elif hand_state > 0:
-        outer_rotation_is_quaternion = False
         if valueType == "position":
             outer_data_dict = avatar_data['OUTER_LEFT_HAND_POSITIONS']
             out_p0 = array(outer_data_dict["P0"][value])
             out_p2 = array(outer_data_dict["P2"][value])
         else:
             outer_data_dict = avatar_data["ROTATIONS"]['H_rotation_L']["Outer"]
-            out_p0 = array(outer_data_dict["P0"])
-            out_p2 = array(outer_data_dict["P2"])
-            # 检查是否为四元数
-            outer_rotation_is_quaternion = len(out_p0) == 4
+            out_p0 = rotation_to_quaternion(outer_data_dict["P0"])
+            out_p2 = rotation_to_quaternion(outer_data_dict["P2"])
 
         # 这个变量的后缀0，表示的是在0-2两个位置中进行品格插值以后，得到的结果，当然直接后缀写成零不太优雅，但姑且先这样写
         p_outer = lerp_by_fret(fret, out_p0, out_p2)
 
-        if outer_rotation_is_quaternion:
+        if is_rotation:
             # 四元数插值
             p_normal = slerp(p_normal_fret_02, p_normal_fret_13, string_weight)
             p_final = slerp(p_normal, p_outer, hand_weight)
@@ -781,27 +775,22 @@ def twiceLerp(avatar_data: Any, hand_state: int, value: str, valueType: str, fre
             p_final = p_normal + \
                 (p_outer - p_normal) * hand_weight
     else:
-        inner_rotation_is_quaternion = False
         if valueType == "position":
             inner_data_dict = avatar_data['INNER_LEFT_HAND_POSITIONS']
             inner_p1 = array(inner_data_dict["P1"][value])
             inner_p3 = array(inner_data_dict["P3"][value])
         else:
             inner_data_dict = avatar_data["ROTATIONS"]['H_rotation_L']["Inner"]
-            inner_p1 = array(inner_data_dict["P1"])
-            inner_p3 = array(inner_data_dict["P3"])
-
-            # 检查是否为四元数
-            inner_rotation_is_quaternion = len(inner_p1) == 4
+            inner_p1 = rotation_to_quaternion(inner_data_dict["P1"])
+            inner_p3 = rotation_to_quaternion(inner_data_dict["P3"])
         # 这个后缀1，是在1-3位置之间进行品格插值以后得到的结果，后缀姑且先写1
         p_inner = lerp_by_fret(fret, inner_p1, inner_p3)
 
-        if inner_rotation_is_quaternion:
+        if is_rotation:
             # 四元数插值
             p_normal = slerp(p_normal_fret_02, p_normal_fret_13, string_weight)
             p_final = slerp(p_normal, p_inner, hand_weight)
         else:
-            # 标准线性插值
             p_normal = p_normal_fret_02 + \
                 (p_normal_fret_13 - p_normal_fret_02) * string_weight
             p_final = p_normal + \
@@ -818,8 +807,6 @@ def twiceLerpBarreHand(
     stringIndex,
     max_string_index
 ):
-    data_dict = None
-    barre_rotation_is_quaternion = False
     string_weight = (stringIndex-2) / (max_string_index-2)
 
     if valueType == "position":
@@ -832,24 +819,21 @@ def twiceLerpBarreHand(
                 not p0.size or not p1.size or not p2.size or not p3.size:
             raise ValueError(f"Invalid position data:{value}")
     elif valueType == "rotation":
+        # 旋转数据统一转为四元数 [w, x, y, z]（旧角色数据为 XYZ 欧拉角）
         data_dict = avatar_data["ROTATIONS"]['H_rotation_L']["Barre"]
-        p0 = array(data_dict["P0"])
-        p1 = array(data_dict["P1"])
-        p2 = array(data_dict["P2"])
-        p3 = array(data_dict["P3"])
-
-        # 检查是否为四元数（长度为4）或欧拉角（长度为3）
-        barre_rotation_is_quaternion = len(p0) == 4
+        p0 = rotation_to_quaternion(data_dict["P0"])
+        p1 = rotation_to_quaternion(data_dict["P1"])
+        p2 = rotation_to_quaternion(data_dict["P2"])
+        p3 = rotation_to_quaternion(data_dict["P3"])
     else:
         raise ValueError("Invalid value type")
 
     p_fret_02 = lerp_by_fret(fret, p0, p2)
     p_fret_13 = lerp_by_fret(fret, p1, p3)
-    if barre_rotation_is_quaternion:
+    if valueType == "rotation":
         p_final = slerp(p_fret_02, p_fret_13, string_weight)
     else:
-        p_final = p_fret_02 + (p_fret_13 - p_fret_02) * \
-            (stringIndex-2) / (max_string_index-2)
+        p_final = p_fret_02 + (p_fret_13 - p_fret_02) * string_weight
 
     return p_final
 

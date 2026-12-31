@@ -4,7 +4,7 @@ from numpy import array, linalg
 import numpy as np
 from src.utils.avatar_adapter import get_right_hand_format, load_avatar_data
 from src.utils.caculateCrossPoint import get_cross_point
-from src.utils.utils import getStringTouchPosition, slerp
+from src.utils.utils import getStringTouchPosition, interpolate_rotation, rotation_to_quaternion
 
 RIGHT_FINGERS = {
     "p": 0,
@@ -243,7 +243,7 @@ def new_finger_position_method(avatar_data: Any, rightFingerPositions: List[int]
     if isArpeggio:
         if isAfterPlayed:
             H_R = array(avatar_data['RIGHT_HAND_POSITIONS']['Normal_Pend_H_R'])
-            H_rotation_R = array(
+            H_rotation_R = rotation_to_quaternion(
                 avatar_data['ROTATIONS']['H_rotation_R']['Normal']['Pend'])
             HP_R = array(
                 avatar_data['RIGHT_HAND_POSITIONS']['Normal_Pend_HP_R'])
@@ -254,7 +254,7 @@ def new_finger_position_method(avatar_data: Any, rightFingerPositions: List[int]
             R_R = array(avatar_data['RIGHT_HAND_POSITIONS']['aend'])
             P_R = array(avatar_data['RIGHT_HAND_POSITIONS']['chend'])
         else:
-            H_rotation_R = array(
+            H_rotation_R = rotation_to_quaternion(
                 avatar_data['ROTATIONS']['H_rotation_R']['Normal']['P0'])
             H_R = array(avatar_data['RIGHT_HAND_POSITIONS']['Normal_P0_H_R'])
             HP_R = array(avatar_data['RIGHT_HAND_POSITIONS']['Normal_P0_HP_R'])
@@ -272,14 +272,8 @@ def new_finger_position_method(avatar_data: Any, rightFingerPositions: List[int]
         h_rotation_3 = array(
             avatar_data['ROTATIONS']['H_rotation_R']['Normal']['P3'])
 
-        if len(h_rotation_0) == 3:
-            H_rotation_R = h_rotation_0 + hand_position * \
-                (h_rotation_3 - h_rotation_0) / 3
-        elif len(h_rotation_0) == 4:
-            hand_weight = hand_position / 3
-            H_rotation_R = slerp(h_rotation_0, h_rotation_3, hand_weight)
-        else:
-            raise Exception("Unknown hand rotation type")
+        H_rotation_R = interpolate_rotation(
+            h_rotation_0, h_rotation_3, hand_position / 3)
 
         hp_0 = array(avatar_data['RIGHT_HAND_POSITIONS']['Normal_P0_HP_R'])
         hp_3 = array(avatar_data['RIGHT_HAND_POSITIONS']['Normal_P3_HP_R'])
@@ -430,7 +424,7 @@ def legacy_finger_position_method(avatar_data: Any, rightFingerPositions: List[i
     if isArpeggio:
         if isAfterPlayed:
             H_R = array(avatar_data['RIGHT_HAND_POSITIONS']['h_end'])
-            H_Eulers = array(
+            H_rotation_R = rotation_to_quaternion(
                 avatar_data['ROTATIONS']['H_rotation_R']['Normal']['P4'])
             HP_R = array(avatar_data['RIGHT_HAND_POSITIONS']['P4_HP_R'])
             TP_R = array(avatar_data['RIGHT_HAND_POSITIONS']['P4_TP_R'])
@@ -440,7 +434,7 @@ def legacy_finger_position_method(avatar_data: Any, rightFingerPositions: List[i
             R_R = array(avatar_data['RIGHT_HAND_POSITIONS']['a_end'])
             P_R = array(avatar_data['RIGHT_HAND_POSITIONS']['ch_end'])
         else:
-            H_Eulers = array(
+            H_rotation_R = rotation_to_quaternion(
                 avatar_data['ROTATIONS']['H_rotation_R']['Normal']['P0'])
             H_R = array(avatar_data['RIGHT_HAND_POSITIONS']['h0'])
             HP_R = array(avatar_data['RIGHT_HAND_POSITIONS']['P0_HP_R'])
@@ -460,8 +454,8 @@ def legacy_finger_position_method(avatar_data: Any, rightFingerPositions: List[i
             avatar_data['ROTATIONS']['H_rotation_R']['Normal']['P0'])
         h_rotation_3 = array(
             avatar_data['ROTATIONS']['H_rotation_R']['Normal']['P3'])
-        H_Eulers = h_rotation_0 + hand_position * \
-            (h_rotation_3 - h_rotation_0) / 3
+        H_rotation_R = interpolate_rotation(
+            h_rotation_0, h_rotation_3, hand_position / 3)
 
         hp_0 = array(avatar_data['RIGHT_HAND_POSITIONS']['P0_HP_R'])
         hp_3 = array(avatar_data['RIGHT_HAND_POSITIONS']['P3_HP_R'])
@@ -572,7 +566,7 @@ def legacy_finger_position_method(avatar_data: Any, rightFingerPositions: List[i
 
     result.update({
         'H_R': H_R.tolist(),
-        'H_rotation_R': H_Eulers.tolist(),
+        'H_rotation_R': H_rotation_R.tolist(),
         'HP_R': HP_R.tolist(),
         'TP_R': TP_R.tolist(),
         'T_R': T_R.tolist(),
@@ -612,12 +606,12 @@ def old_finger_position_method(avatar_data: Any, rightFingerPositions: List[int]
     if isArpeggio:
         if isAfterPlayed:
             H_R = array(avatar_data['RIGHT_HAND_POSITIONS']['h_end'])
-            H_Eulers = array(
+            H_rotation_R = rotation_to_quaternion(
                 avatar_data['ROTATIONS']['H_rotation_R']['Normal']['P3'])
             HP_R = array(avatar_data['RIGHT_HAND_POSITIONS']['P3_HP_R'])
             TP_R = array(avatar_data['RIGHT_HAND_POSITIONS']['P3_TP_R'])
         else:
-            H_Eulers = array(
+            H_rotation_R = rotation_to_quaternion(
                 avatar_data['ROTATIONS']['H_rotation_R']['Normal']['P0'])
             H_R = array(avatar_data['RIGHT_HAND_POSITIONS']['h0'])
             HP_R = array(avatar_data['RIGHT_HAND_POSITIONS']['P0_HP_R'])
@@ -637,8 +631,8 @@ def old_finger_position_method(avatar_data: Any, rightFingerPositions: List[int]
             avatar_data['ROTATIONS']['H_rotation_R']['Normal']['P0'])
         h_rotation_3 = array(
             avatar_data['ROTATIONS']['H_rotation_R']['Normal']['P3'])
-        H_Eulers = h_rotation_0 + hand_position * \
-            (h_rotation_3 - h_rotation_0) / 3
+        H_rotation_R = interpolate_rotation(
+            h_rotation_0, h_rotation_3, hand_position / 3)
 
         hp_0 = array(avatar_data['RIGHT_HAND_POSITIONS']['P0_HP_R'])
         hp_3 = array(avatar_data['RIGHT_HAND_POSITIONS']['P3_HP_R'])
@@ -687,7 +681,7 @@ def old_finger_position_method(avatar_data: Any, rightFingerPositions: List[int]
 
     result.update({
         'H_R': H_R.tolist(),
-        'H_rotation_R': H_Eulers.tolist(),
+        'H_rotation_R': H_rotation_R.tolist(),
         'HP_R': HP_R.tolist(),
         'TP_R': TP_R.tolist(),
         'T_R': T_R.tolist(),
@@ -914,7 +908,8 @@ def calculateRightPick(avatar: str, stringIndex: int, isArpeggio: bool, should_s
         T_R = data['RIGHT_HAND_POSITIONS']['pend']
         H_R = data['RIGHT_HAND_POSITIONS']['Normal_Pend_H_R']
         HP_R = data['RIGHT_HAND_POSITIONS']['Normal_Pend_HP_R']
-        H_rotation_R = data['ROTATIONS']['H_rotation_R']['Normal']['Pend']
+        H_rotation_R = rotation_to_quaternion(
+            data['ROTATIONS']['H_rotation_R']['Normal']['Pend']).tolist()
         result = {
             'T_R': T_R,
             'H_R': H_R,
@@ -945,7 +940,8 @@ def calculateRightPick(avatar: str, stringIndex: int, isArpeggio: bool, should_s
             np.array(h_r_low) * (1 - thumb_weight)
         HP_R = np.array(hp_r_high) * thumb_weight + \
             np.array(hp_r_low) * (1 - thumb_weight)
-        H_rotation_R = slerp(h_rotation_r_high, h_rotation_r_low, thumb_weight)
+        H_rotation_R = interpolate_rotation(
+            h_rotation_r_high, h_rotation_r_low, thumb_weight)
 
         # 如果当前pick位置在当前弦的位置之下，那么就是在低位置，否则就是在高位置
         multiplier = 1 if should_stay_at_lower_position else -1

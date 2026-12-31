@@ -14,6 +14,7 @@ import warnings
 from typing import Any, Dict
 
 from .paths import controller_info_path
+from .utils import euler_to_quaternion
 
 # Finger/hand groups whose "0 / 3 / end" poses are normalized below.
 _POSE_GROUPS = ("p", "i", "m", "a", "ch", "h")
@@ -126,6 +127,18 @@ def _normalize_rotations(data: Dict[str, Any]) -> None:
         warnings.warn("right-hand rotation has no P0 pose", stacklevel=3)
     normal.setdefault("P3", normal.get("P0"))
     normal.setdefault("Pend", normal.get("P3", normal.get("P0")))
+
+    # 旧角色数据里的旋转是 Blender 的 XYZ 欧拉角（3 个元素），统一转为四元数 [w, x, y, z]，
+    # 使下游所有旋转插值都使用四元数 slerp
+    for controller in rotations.values():
+        if not isinstance(controller, dict):
+            continue
+        for poses in controller.values():
+            if not isinstance(poses, dict):
+                continue
+            for pose_name, value in list(poses.items()):
+                if isinstance(value, (list, tuple)) and len(value) == 3:
+                    poses[pose_name] = euler_to_quaternion(value).tolist()
 
 
 def _detect_right_hand_format(data: Dict[str, Any]) -> str:

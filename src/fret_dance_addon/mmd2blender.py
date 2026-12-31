@@ -277,30 +277,38 @@ def move_obj_to_bone_position(armature, bone_name, obj_name):
         print(f"未找到对象 {obj_name}")
         return
 
-    # 获取骨骼
-    edit_bones = armature.data.edit_bones
-    bone = edit_bones.get(bone_name)
+    # 获取骨骼（编辑模式用 edit_bones，物体模式用 data.bones 的 rest 位置）
+    if bpy.context.mode == 'EDIT_ARMATURE':
+        bone = armature.data.edit_bones.get(bone_name)
+        bone_tail = bone.tail if bone else None
+        bone_rotation = bone.matrix.to_3x3() if bone else None
+    else:
+        bone = armature.data.bones.get(bone_name)
+        bone_tail = bone.tail_local if bone else None
+        bone_rotation = bone.matrix_local.to_3x3() if bone else None
     if not bone:
         print(f"未找到骨骼 {bone_name}")
         return
 
     # 获取骨骼的坐标
-    bone_tail = bone.tail
-    bone_matrix = bone_matrix = Matrix.Translation(bone_tail)
+    bone_matrix = Matrix.Translation(bone_tail)
     # 应用骨骼的旋转矩阵
-    bone_matrix = bone_matrix @ bone.matrix.to_3x3().to_4x4()
+    bone_matrix = bone_matrix @ bone_rotation.to_4x4()
 
     obj.matrix_world = bone_matrix
 
 
 def move_objs_to_bones(armature):
     set_parents()
+    # 编辑模式下 data.bones 里还没有刚由 make_target_bones 用 edit_bones 新建的 Tar 骨骼，
+    # 必须用 edit_bones 查找，否则首次运行「初始化mmd骨骼」时 HP/TP 不会被挂到骨骼父级
+    bones = armature.data.edit_bones if bpy.context.mode == 'EDIT_ARMATURE' else armature.data.bones
     for suffix in ["L", "R"]:
         # 设置父子关系：让HP_*/TP_*对象成为Tar_肩/Tar_手首骨骼的子级
         obj_hp = bpy.data.objects.get("HP_" + suffix)
         obj_tp = bpy.data.objects.get("TP_" + suffix)
-        bone_shoulder = armature.data.bones.get("Tar_肩." + suffix)
-        bone_wrist = armature.data.bones.get("Tar_手首." + suffix)
+        bone_shoulder = bones.get("Tar_肩." + suffix)
+        bone_wrist = bones.get("Tar_手首." + suffix)
 
         if obj_hp and bone_shoulder:
             # 设置HP_*为Tar_肩骨骼的子级
@@ -317,6 +325,9 @@ def move_objs_to_bones(armature):
             obj_tp.parent_bone = "Tar_手首." + suffix
             obj_tp.location = (0, 0, 0)
             print("TP_" + suffix + "已设置成Tar_手首骨骼的子级")
+
+    # 刷新依赖图，确保刚设置的骨骼父级关系在下面写入 matrix_world 时已经生效
+    bpy.context.view_layer.update()
 
     for suffix in ["L", "R"]:
         # H 是手臂 IK 目标，IK 作用在 MCH_ひじ（肘→腕）上，目标点必须落在它的尾端（手腕）。
@@ -555,6 +566,10 @@ def mmd2blender():
 
     create_finger_MCH_bones(armature)
     make_target_bones(armature)
+    # 退出编辑模式，让新建的 MCH/Tar 骨骼同步到 data.bones：否则 move_objs_to_bones 查不到 Tar 骨骼，
+    # 且编辑模式下给骨骼父级对象赋值 matrix_world 不可靠
+    if bpy.context.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
     move_objs_to_bones(armature)
     move_MCH_bones(armature)
 
