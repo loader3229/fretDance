@@ -1,6 +1,9 @@
 from .MusicNote import MusicNote, KEYNOTES
 from typing import List, Any
 
+# 默认最高可用品位（可通过生成参数在 16~30 之间调整）
+DEFAULT_MAX_FRET = 22
+
 
 class GuitarString():
     """
@@ -20,9 +23,9 @@ class GuitarString():
     def getStringIndex(self) -> int:
         return self._stringIndex
 
-    def getFretByNote(self, note: int) -> int | bool:
+    def getFretByNote(self, note: int, max_fret: int = DEFAULT_MAX_FRET) -> int | bool:
         fret = note - self._baseNote.num
-        if fret < 0 or fret > 23:
+        if fret < 0 or fret > max_fret:
             return False
         return fret
 

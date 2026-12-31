@@ -1,5 +1,6 @@
 from .LeftFinger import LeftFinger, PRESSSTATE
 from ..guitar.Guitar import Guitar
+from ..guitar.GuitarString import DEFAULT_MAX_FRET
 from typing import List, Any
 
 
@@ -139,7 +140,7 @@ class LeftHand():
         print(f'把位：{self.handPosition}')
         print("-------------------------------")
 
-    def verifyValid(self, all_fingers=None) -> bool:
+    def verifyValid(self, all_fingers=None, max_fret: int = DEFAULT_MAX_FRET) -> bool:
         """
         verify if the hand is valid. 验证手型是否合法
         """
@@ -152,8 +153,9 @@ class LeftHand():
         for finger in all_fingers:
             if finger._fingerIndex == -1:
                 continue
-            # 最高的把位限制，四指在0弦上最多按到22品，在1弦上最多按到21品，其它弦和其它手指依此类推
-            if finger.fret > 22 - (4 - finger._fingerIndex) - finger.stringIndex:
+            # 最高的把位限制：四指在0弦上最多按到 max_fret 品，在1弦上最多按到 max_fret-1 品，
+            # 其它弦和其它手指依此类推，但最低不低于 16 品
+            if finger.fret > max(max_fret - (4 - finger._fingerIndex) - finger.stringIndex, 16):
                 return False
 
         sortedFingers = sorted(all_fingers, key=lambda x: x._fingerIndex)
@@ -407,7 +409,7 @@ class LeftHand():
         all_fingers = pressed_fingers + barre_fingers + \
             empty_fingers + rest_fingers + keep_fingers
 
-        if not self.verifyValid(all_fingers):
+        if not self.verifyValid(all_fingers, guitar.max_fret):
             return None, None, None
 
         diff = self.calculateDiff(

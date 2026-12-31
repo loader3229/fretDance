@@ -2,6 +2,8 @@ import unittest
 import numpy as np
 from src.guitar.Guitar import Guitar
 from src.guitar.GuitarString import createGuitarStrings
+from src.hand.LeftFinger import LeftFinger
+from src.hand.LeftHand import LeftHand
 from src.utils.utils import convertNotesToChord, slerp, verifyValidCombination
 
 
@@ -35,6 +37,42 @@ class TestUtils(unittest.TestCase):
             for position in combo:
                 if position["index"] > 2:
                     self.assertLessEqual(position["fret"], 16)
+
+    def test_max_fret_controls_fret_range(self):
+        strings = createGuitarStrings(["e", "b", "G", "D", "A", "E1"])
+        # 高音 e 弦 25 品 = 89
+        self.assertEqual(convertNotesToChord([89], Guitar(strings)), [])
+        combos = convertNotesToChord([89], Guitar(strings, max_fret=30))
+        self.assertTrue(any(
+            position["index"] == 0 and position["fret"] == 25
+            for combo in combos for position in combo))
+
+    def test_verify_valid_uses_max_fret_with_16_floor(self):
+        strings = createGuitarStrings(["e", "b", "G", "D", "A", "E1"])
+        # 低音弦（索引 5）食指可按到 16 品（下限），而非 22 - 3 - 5 = 14 品
+        fingers = [
+            LeftFinger(1, strings[5], 16),
+            LeftFinger(2, strings[2], 17),
+            LeftFinger(3, strings[2], 18),
+            LeftFinger(4, strings[2], 19),
+        ]
+        hand = LeftHand(fingers)
+        self.assertTrue(hand.verifyValid(fingers))
+        fingers[0].fret = 17
+        self.assertFalse(hand.verifyValid(fingers))
+
+        # max_fret 可调：max_fret=30 时 0 弦四指可按到 30 品
+        fingers = [
+            LeftFinger(1, strings[0], 27),
+            LeftFinger(2, strings[0], 28),
+            LeftFinger(3, strings[0], 29),
+            LeftFinger(4, strings[0], 30),
+        ]
+        hand = LeftHand(fingers)
+        self.assertTrue(hand.verifyValid(fingers, 30))
+        self.assertFalse(hand.verifyValid(fingers, 22))
+        fingers[3].fret = 31
+        self.assertFalse(hand.verifyValid(fingers, 30))
 
 
 class TestSlerp(unittest.TestCase):

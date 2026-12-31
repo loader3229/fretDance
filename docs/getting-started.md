@@ -75,6 +75,7 @@ The full `generate` flow: parse arguments → read MIDI (filter by track/channel
 | `--note-offset` | `0` | Semitone offset applied to all MIDI notes (`-12` = one octave down; positive/negative integers supported) |
 | `--disable-barre` | off | Disable barre chords |
 | `--use-harm-note` | off | Enable harmonic notes (frets 5/7/12/4/9 harmonic positions) |
+| `--max-fret` | `22` | Highest playable fret when generating motion, 16~30 (also adjustable via Gradio `max fret`) |
 | `--seed` | none | Random seed (integer) making note simplification, left-hand animation jitter and legacy right-hand positioning reproducible |
 
 > Compatibility note: `--octave-down` is a hidden legacy option equivalent to `--note-offset -12`. Output file names are `{midi name}_{track number}_{purpose}.json` (multiple tracks joined by underscores, e.g. `lemon_1_2_…`); animation files additionally have an `{avatar}_` prefix.

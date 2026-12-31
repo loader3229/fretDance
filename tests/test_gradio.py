@@ -53,6 +53,7 @@ class TestGradioAlignment(unittest.TestCase):
         self.assertEqual(args[8], 42)
         self.assertTrue(kwargs["disable_barre"])
         self.assertTrue(kwargs["use_harm_note"])
+        self.assertEqual(kwargs["max_fret"], 22)
 
     def test_check_and_exec_auto_selects_bass_tuning(self):
         captured = {}

@@ -1,9 +1,11 @@
 import gradio as gr
 
 from FretDancer import (
+    DEFAULT_MAX_FRET,
     GUITAR_TYPE_OPTIONS,
     main,
     parse_fps,
+    parse_max_fret,
     parse_string_notes,
     parse_tracks,
     resolve_midi_path,
@@ -23,7 +25,7 @@ def scan_midi_info(midi_name):
     return export_midi_info(path.stem)
 
 
-def check_and_exec(avatar, midiFilePath, track_numbers, channel_number, FPS, guitar_type, use_custom_string_notes, custom_string_notes, note_offset, capo_number, seed, disable_barre, use_harm_note) -> str:
+def check_and_exec(avatar, midiFilePath, track_numbers, channel_number, FPS, guitar_type, use_custom_string_notes, custom_string_notes, note_offset, capo_number, seed, disable_barre, use_harm_note, max_fret=DEFAULT_MAX_FRET) -> str:
     try:
         # 根据复选框的值决定使用哪个弦音高
         if use_custom_string_notes:
@@ -38,8 +40,8 @@ def check_and_exec(avatar, midiFilePath, track_numbers, channel_number, FPS, gui
         track_number_list = parse_tracks(track_numbers)
         midi_path = resolve_midi_path(midiFilePath)
 
-        if channel_number is None or FPS is None or capo_number is None or note_offset is None:
-            return "错误：通道、FPS、音符偏移、变调夹不能为空"
+        if channel_number is None or FPS is None or capo_number is None or note_offset is None or max_fret is None:
+            return "错误：通道、FPS、音符偏移、变调夹、最高品位不能为空"
 
         seed_value = None if seed is None else int(seed)
         result = main(
@@ -54,6 +56,7 @@ def check_and_exec(avatar, midiFilePath, track_numbers, channel_number, FPS, gui
             seed_value,
             disable_barre=bool(disable_barre),
             use_harm_note=bool(use_harm_note),
+            max_fret=parse_max_fret(max_fret),
         )
         return result
     except Exception as exc:
@@ -120,6 +123,9 @@ with gr.Blocks() as demo:
             seed_number = gr.Number(
                 minimum=0, maximum=2**31 - 1, value=None, step=1, precision=0,
                 label="seed 随机种子（整数，留空则不固定种子）")
+            max_fret_number = gr.Number(
+                minimum=16, maximum=30, value=DEFAULT_MAX_FRET, step=1, precision=0,
+                label="max fret 生成动作时允许使用的最高品位（16~30，默认 22）")
             disable_barre_checkbox = gr.Checkbox(
                 label="disable barre 禁用横按")
             use_harm_note_checkbox = gr.Checkbox(
@@ -148,7 +154,8 @@ with gr.Blocks() as demo:
             avatar_dropdown, midi_dropdown, track_numbers, channel_number, fps_number,
             guitar_type_dropdown, use_custom_string_notes_checkbox,
             custom_string_notes_textbox, note_offset_number, capo_number,
-            seed_number, disable_barre_checkbox, use_harm_note_checkbox],
+            seed_number, disable_barre_checkbox, use_harm_note_checkbox,
+            max_fret_number],
             outputs=[output_textbox])
 
         refresh_assets_button.click(

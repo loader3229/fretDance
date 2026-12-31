@@ -53,7 +53,7 @@ def convertNotesToChord(notes: List[int], guitar: Guitar) -> Any:
                 filter(lambda x: x["index"] == guitarStringIndex, all_harm_notes)) if use_harm_notes else []
             harm_frets = [harm_note["fret"]
                           for harm_note in harm_notes if harm_note["note"] == note] if use_harm_notes else []
-            normal_fret = guitarString.getFretByNote(note)
+            normal_fret = guitarString.getFretByNote(note, guitar.max_fret)
             has_normal_fret = normal_fret is not False
             # 低音弦的超高把位无法按弦，但泛音位置仍然允许
             if guitarStringIndex > 2 and has_normal_fret and normal_fret > 16:

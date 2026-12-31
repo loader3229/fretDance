@@ -44,6 +44,8 @@ class TestCliArguments(unittest.TestCase):
             "-12",
             "--disable-barre",
             "--use-harm-note",
+            "--max-fret",
+            "26",
         ]
         with patch.object(
             FretDanceOpenSource, "cmd_generate", side_effect=fake_cmd_generate
@@ -57,6 +59,7 @@ class TestCliArguments(unittest.TestCase):
         self.assertEqual(args.note_offset, -12)
         self.assertTrue(args.disable_barre)
         self.assertTrue(args.use_harm_note)
+        self.assertEqual(args.max_fret, 26)
 
     def test_parse_helpers_validate_input(self):
         self.assertEqual(
@@ -73,6 +76,13 @@ class TestCliArguments(unittest.TestCase):
             FretDancer.parse_tracks("a")
         with self.assertRaisesRegex(ValueError, "轨道编号不能为空"):
             FretDancer.parse_tracks(" , ")
+
+        self.assertEqual(FretDancer.parse_max_fret(22), 22)
+        self.assertEqual(FretDancer.parse_max_fret("16"), 16)
+        self.assertEqual(FretDancer.parse_max_fret(30.0), 30)
+        for value in (15, 31, 22.5, "abc"):
+            with self.assertRaises(ValueError):
+                FretDancer.parse_max_fret(value)
 
 
 class TestCliPaths(unittest.TestCase):

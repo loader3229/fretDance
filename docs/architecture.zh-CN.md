@@ -91,8 +91,8 @@ Blender 插件 (src/fret_dance_addon)
   - 单个小写字母（如 `e`）为 `KEYNOTES[大写] + 12`；
   - 音名 + 单个数字：小写（`c1`）为 `KEYNOTES + 12*(octave+1)`，大写（`C1`）为 `KEYNOTES - 12*octave`；带 `#` 时额外 `+1`（如 `C#1`）；
   - 非法格式打印提示并返回 `False`。
-- **弦模型 `GuitarString`**：`stringIndex` 从 0 开始，0 为最高音弦；`getFretByNote(note)` 计算 `note - baseNote`，超出 `0..23` 返回 `False`。
-- **吉他模型 `Guitar`**：默认 `stringDistance = 0.85`、`fullString = 64.7954`（用于左手熵的几何距离换算）；`use_harm_note` 控制是否启用泛音；`harm_notes` 为每根弦生成 5 个泛音位置：5 品（+24）、7 品（+19）、12 品（+12）、4 品（+28）、9 品（+28）。
+- **弦模型 `GuitarString`**：`stringIndex` 从 0 开始，0 为最高音弦；`getFretByNote(note, max_fret=22)` 计算 `note - baseNote`，超出 `0..max_fret` 返回 `False`。
+- **吉他模型 `Guitar`**：默认 `stringDistance = 0.85`、`fullString = 64.7954`（用于左手熵的几何距离换算）、`max_fret = 22`；`use_harm_note` 控制是否启用泛音；`harm_notes` 为每根弦生成 5 个泛音位置：5 品（+24）、7 品（+19）、12 品（+12）、4 品（+28）、9 品（+28）。
 - **默认定弦**（`FretDancer.GUITAR_TYPE_OPTIONS`，从高音弦到低音弦）：吉他 `["e", "b", "G", "D", "A", "E1"]`；贝斯 `["G1", "D1", "A1", "E2"]`。
 
 ### 3.3 左手求解
@@ -100,7 +100,7 @@ Blender 插件 (src/fret_dance_addon)
 #### 3.3.1 和弦位置枚举（`src/utils/utils.py`）
 
 - `convertNotesToChord(notes, guitar)`：对每个音枚举所有弦上的位置——
-  - 普通按弦：`getFretByNote` 得到 0..23 品；**索引 > 2 的低音弦普通按弦超过 16 品时不可用**；
+  - 普通按弦：`getFretByNote(note, guitar.max_fret)` 得到 `0..max_fret` 品（`max_fret` 默认 22，可通过 `--max-fret` / Gradio `max fret` 设为 16~30；音域上限为最高音弦基音 + `max_fret`）；**索引 > 2 的低音弦普通按弦超过 16 品时不可用**；
   - 启用泛音时额外加入匹配的泛音品位；
   - 对所有音的位置做笛卡尔积，过滤：同一根弦不能出现两个音；非零品位去重后不能超过 4 个（四指按不下）；品位跨度限制为 `minFret < 8 时 max - min ≤ 5`，`minFret ≥ 8 时 max - min ≤ 6`。
 - `convertChordTofingerPositions(chord)`：给每个非空弦音分配左手手指 1..4（空弦不分配手指），经 `verifyValidCombination()` 过滤并去重：
@@ -118,7 +118,7 @@ Blender 插件 (src/fret_dance_addon)
   2. 计算新手位：`newHandPosition = max(1, min(按弦品位) - (min(按弦手指编号) - 1))`，没有按弦音时沿用旧手位。
   3. 未参与演奏的手指：换把时直接进入休息；否则尝试保留（保留前检查与横按、已按位置是否冲突）；食指横按可按条件保留；小指一律 `Open` 不保留。
   4. 休息指：默认弦为已用弦索引的中位点（手位 ≥ 17 时取 0；无已用弦时吉他取 2 弦、贝斯取 1 弦），品位为 `newHandPosition + fingerIndex - 1`。
-  5. `verifyValid(all_fingers)` 校验：品位上限 `22 - (4 - fingerIndex) - stringIndex`；手位 < 10 时无名指/小指不能跨两品；手指与品位单调性；相邻手指品位差 ≤ 2×手指编号差；`fingerIndex > fret + 1` 非法；同一品上手指弦序约束；最多只能有一处品位差 > 1。
+  5. `verifyValid(all_fingers, max_fret)` 校验：品位上限 `max(max_fret - (4 - fingerIndex) - stringIndex, 16)`（`max_fret` 取自 `guitar.max_fret`）；手位 < 10 时无名指/小指不能跨两品；手指与品位单调性；相邻手指品位差 ≤ 2×手指编号差；`fingerIndex > fret + 1` 非法；同一品上手指弦序约束；最多只能有一处品位差 > 1。
   6. 熵 `calculateDiff()`：换把时每个按弦旧指额外加 `0.025`；每根手指移动距离 `sqrt((Δstring × 0.85)² + ΔfretPosition²)`，其中品向距离 `fullString × |lerp_by_fret(0, 0.5, oldFret) - lerp_by_fret(0, 0.5, newFret)|`；新指处于按下状态再加 `0.025`。
 - **候选池 `HandPoseRecordPool`**：管线中 `HandPoseRecordPool(100)`；`check_insert_index` 按累计熵升序插入，超过容量弹出末尾（保留最优 100 条）；若某个和弦后候选池为空，则复制上一轮最后一个手型兜底并打印提示。
 - **记录器保存 `HandPoseRecorder.save()`**：跳过初始手型，逐条写入 `real_tick`、`frame`、`leftHand`（每指含 `fingerIndex` 与 `fingerInfo{stringIndex, stringIndices, fret, press}`）、`use_barre`、`hand_position`；按 `frame` 稳定排序后，把同一帧的多条记录用 `_merge_left_hand_records()` 合并为一个和弦手型：空弦条目（`fingerIndex == -1`）按 `fingerInfo` 去重保留；同一手指优先保留按弦状态（`0 < press < 5`），否则采用更晚的记录；`use_barre`/`hand_position`/`real_tick` 取后一条。保存时打印同帧合并统计。

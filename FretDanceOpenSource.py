@@ -11,8 +11,10 @@ from src.utils.paths import (
     controller_info_path,
 )
 from FretDancer import (
+    DEFAULT_MAX_FRET,
     GUITAR_TYPE_OPTIONS,
     parse_fps,
+    parse_max_fret,
     parse_string_notes,
     parse_tracks,
     resolve_midi_path,
@@ -95,6 +97,7 @@ def cmd_generate(args):
         seed=args.seed,
         disable_barre=args.disable_barre,
         use_harm_note=args.use_harm_note,
+        max_fret=args.max_fret,
     )
 
     print(f'''全部执行完毕:
@@ -149,6 +152,8 @@ def main():
                                  help="禁用横按")
     parser_generate.add_argument("--use-harm-note", action="store_true",
                                  help="启用泛音")
+    parser_generate.add_argument("--max-fret", type=parse_max_fret, default=DEFAULT_MAX_FRET,
+                                 help="生成动作时允许使用的最高品位（16~30，默认: 22）")
     parser_generate.add_argument("--seed", type=int, default=None,
                                  help="随机种子，使音符精简和左手动画抖动结果可复现（默认: 不使用固定种子）")
 

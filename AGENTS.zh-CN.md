@@ -31,7 +31,7 @@ uv run ruff check .                              # 静态检查
 uv run python src/utils/lower_octave.py <in.mid> [-o <out.mid>]   # MIDI 整体降八度
 ```
 
-`generate` 默认 FPS=24；Gradio 界面默认 FPS=30。两处默认值不同是有意为之，改其中一处需检查另一处的文档。Gradio 与 CLI 共用 `FretDancer.run_generation_pipeline()`（Gradio 经 `FretDancer.main()` 封装），参数（含禁用横按、启用泛音、随机种子等）已对齐。
+`generate` 默认 FPS=24；Gradio 界面默认 FPS=30。两处默认值不同是有意为之，改其中一处需检查另一处的文档。Gradio 与 CLI 共用 `FretDancer.run_generation_pipeline()`（Gradio 经 `FretDancer.main()` 封装），参数（含禁用横按、启用泛音、随机种子、最高品位等）已对齐。
 
 ## 目录约定
 
@@ -58,8 +58,8 @@ uv run python src/utils/lower_octave.py <in.mid> [-o <out.mid>]   # MIDI 整体�
 | `main.py` | `scan_midi_info`、`check_and_exec`、`refresh_asset_files` | Gradio 表单与参数转发；默认 FPS 30 |
 | `src/midi/midiToNote.py` | `get_tempo_changes`、`calculate_frame`、`midiToGuitarNotes`、`export_midi_info`、`processedNotes`/`compressNotes`/`simplifyNotes` | 音符解析（`note + note_offset - capo`）、同 tick 合并、tick→帧、>6 音精简（先删八度音再按 seed 随机删） |
 | `src/guitar/MusicNote.py` | `KEYNOTES`（`C=48`）、`MusicNote`、`getCurrentKeynotes` | 音名↔MIDI 号；八度命名：0 大写、1 小写、>1 小写加数字、<0 大写加数字 |
-| `src/guitar/GuitarString.py` | `GuitarString`、`createGuitarStrings`、`getKeynoteByValue` | 弦基音、0..23 品有效；字符串音高解析规则（`e`=高八度、`E1`=低八度、`#` 加半音） |
-| `src/guitar/Guitar.py` | `Guitar`、`getHarmonicNotes` | `stringDistance=0.85`、`fullString=64.7954`（左手熵几何换算）；泛音位置 5(+24)/7(+19)/12(+12)/4(+28)/9(+28) |
+| `src/guitar/GuitarString.py` | `DEFAULT_MAX_FRET`、`GuitarString`、`createGuitarStrings`、`getKeynoteByValue` | 弦基音、`0..max_fret` 品有效（默认 22）；字符串音高解析规则（`e`=高八度、`E1`=低八度、`#` 加半音） |
+| `src/guitar/Guitar.py` | `Guitar`、`getHarmonicNotes` | `stringDistance=0.85`、`fullString=64.7954`（左手熵几何换算）、`max_fret=22`；泛音位置 5(+24)/7(+19)/12(+12)/4(+28)/9(+28) |
 | `src/hand/LeftFinger.py` | `PRESSSTATE`、`FINGERS`、`get_string_indices`、`LeftFinger` | 按弦状态 0~5、手指编号 -1..4；`stringIndices` 记录横按全部触弦，旧记录回退 `stringIndex` |
 | `src/hand/LeftHand.py` | `LeftHand.generateNextHands`、`verifyValid`、`calculateDiff`、`reArrangeFingers` | 手型生成（按弦/横按/保留指/休息指）、合法性校验、熵计算（换把抬指 + 手指位移 + 按弦附加） |
 | `src/hand/RightHand.py` | `generatePossibleRightHands`、`RightHand`、`calculateRightHandFingers`、`calculateRightPick`、4 套 `*_finger_position_method` | p/i/m/a 拨法枚举与校验（吉他严格递减、贝斯允许同弦）、右手熵、按角色数据格式选择逐帧定位方法 |
@@ -92,7 +92,7 @@ MIDI → notes_map/pitch_wheel_map/messages
 
 - **候选池大小**：`HandPoseRecordPool(100)`（左手与右手均 top-100）；无合法按法/拨法时复制上一手型兜底，避免池为空。
 - **左手熵**：弦距 `0.85`、弦长 `64.7954`、离板附加 `0.025`；品向位置用 `lerp_by_fret(0, 0.5, fret)` 计算；换把时每个按弦旧指加 `0.025`。
-- **左手约束**：低音弦（索引 > 2）普通按弦 ≤ 16 品；品位跨度低把位（<8）≤ 5、高把位 ≤ 6；非零品位不超过 4 个；`verifyValid` 校验手指/品位单调性与跨品限制。
+- **左手约束**：低音弦（索引 > 2）普通按弦 ≤ 16 品；品位跨度低把位（<8）≤ 5、高把位 ≤ 6；非零品位不超过 4 个；`verifyValid` 校验手指/品位单调性与跨品限制；品位上限为 `max(max_fret - (4 - fingerIndex) - stringIndex, 16)`，其中 `max_fret` 默认 22，可通过 `--max-fret` / Gradio `max fret` 在 16~30 之间调整。
 - **右手熵**：四指位置差 + 重复用指惩罚（`repeat_punish=10`，p 权重减半；其他手指双倍；`preUsedFingers` 再乘 0.5）。
 - **右手定位**：`new` 格式 `hand_position = -0.6*avg+3.6`，历史格式 `0.6*avg-0.6`；`avg` 中 p 指权重 3；拨弦幅度新格式 `0.725*|P0-P1|/(max_string+1)`、历史格式 `0.003*6/(max_string+1)`。
 - **左手动画时序**：`press_duration = FPS/16`，`elapsed_frame = 3*press_duration`，抬指 `1.2*press_duration`，`press_distance = |P0-P1|/5`；按与下一帧间隔决定插入保持/抬指/预备帧。

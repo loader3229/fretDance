@@ -31,7 +31,7 @@ uv run ruff check .                              # static checks
 uv run python src/utils/lower_octave.py <in.mid> [-o <out.mid>]   # lower a MIDI by one octave
 ```
 
-`generate` defaults to FPS=24; the Gradio UI defaults to FPS=30. The difference is intentional; changing one requires checking the other's documentation. Gradio and CLI share `FretDancer.run_generation_pipeline()` (Gradio wraps it via `FretDancer.main()`), and their parameters (disable barre, enable harmonics, random seed, etc.) are aligned.
+`generate` defaults to FPS=24; the Gradio UI defaults to FPS=30. The difference is intentional; changing one requires checking the other's documentation. Gradio and CLI share `FretDancer.run_generation_pipeline()` (Gradio wraps it via `FretDancer.main()`), and their parameters (disable barre, enable harmonics, random seed, max fret, etc.) are aligned.
 
 ## Directory Conventions
 
@@ -58,8 +58,8 @@ uv run python src/utils/lower_octave.py <in.mid> [-o <out.mid>]   # lower a MIDI
 | `main.py` | `scan_midi_info`, `check_and_exec`, `refresh_asset_files` | Gradio form and parameter forwarding; default FPS 30 |
 | `src/midi/midiToNote.py` | `get_tempo_changes`, `calculate_frame`, `midiToGuitarNotes`, `export_midi_info`, `processedNotes`/`compressNotes`/`simplifyNotes` | Note parsing (`note + note_offset - capo`), same-tick merging, tick→frame, >6-note simplification (remove octave notes first, then random removal by seed) |
 | `src/guitar/MusicNote.py` | `KEYNOTES` (`C=48`), `MusicNote`, `getCurrentKeynotes` | Note name ↔ MIDI number; octave naming: 0 uppercase, 1 lowercase, >1 lowercase + digit, <0 uppercase + digit |
-| `src/guitar/GuitarString.py` | `GuitarString`, `createGuitarStrings`, `getKeynoteByValue` | String base note, valid frets 0..23; string pitch parsing rules (`e` = higher octave, `E1` = lower octave, `#` adds a semitone) |
-| `src/guitar/Guitar.py` | `Guitar`, `getHarmonicNotes` | `stringDistance=0.85`, `fullString=64.7954` (left-hand entropy geometry); harmonic positions 5(+24)/7(+19)/12(+12)/4(+28)/9(+28) |
+| `src/guitar/GuitarString.py` | `DEFAULT_MAX_FRET`, `GuitarString`, `createGuitarStrings`, `getKeynoteByValue` | String base note, valid frets `0..max_fret` (default 22); string pitch parsing rules (`e` = higher octave, `E1` = lower octave, `#` adds a semitone) |
+| `src/guitar/Guitar.py` | `Guitar`, `getHarmonicNotes` | `stringDistance=0.85`, `fullString=64.7954` (left-hand entropy geometry), `max_fret=22`; harmonic positions 5(+24)/7(+19)/12(+12)/4(+28)/9(+28) |
 | `src/hand/LeftFinger.py` | `PRESSSTATE`, `FINGERS`, `get_string_indices`, `LeftFinger` | Press states 0~5, finger indices -1..4; `stringIndices` records all strings touched by a barre, old records fall back to `stringIndex` |
 | `src/hand/LeftHand.py` | `LeftHand.generateNextHands`, `verifyValid`, `calculateDiff`, `reArrangeFingers` | Hand pose generation (pressed/barre/kept/resting fingers), validity checks, entropy calculation (position change lift + finger displacement + pressing surcharge) |
 | `src/hand/RightHand.py` | `generatePossibleRightHands`, `RightHand`, `calculateRightHandFingers`, `calculateRightPick`, 4 `*_finger_position_method` variants | p/i/m/a plucking enumeration and validation (strictly decreasing on guitar, same-string allowed on bass), right-hand entropy, per-frame positioning chosen by avatar data format |
@@ -92,7 +92,7 @@ See the "Output File System" section of [docs/architecture.md](docs/architecture
 
 - **Candidate pool size**: `HandPoseRecordPool(100)` (top-100 for both left and right hands); when no valid fingering/plucking exists, the previous pose is copied as a fallback so the pool never becomes empty.
 - **Left-hand entropy**: string distance `0.85`, string length `64.7954`, off-fretboard surcharge `0.025`; fret-direction position computed with `lerp_by_fret(0, 0.5, fret)`; changing hand position adds `0.025` for each pressed old finger.
-- **Left-hand constraints**: normal fretting on lower strings (index > 2) ≤ fret 16; fret span ≤ 5 at low positions (<8) and ≤ 6 at high positions; no more than 4 non-zero frets; `verifyValid` checks finger/fret monotonicity and stretch limits.
+- **Left-hand constraints**: normal fretting on lower strings (index > 2) ≤ fret 16; fret span ≤ 5 at low positions (<8) and ≤ 6 at high positions; no more than 4 non-zero frets; `verifyValid` checks finger/fret monotonicity and stretch limits; fret upper bound is `max(max_fret - (4 - fingerIndex) - stringIndex, 16)`, where `max_fret` defaults to 22 and is adjustable within 16~30 (`--max-fret` / Gradio `max fret`).
 - **Right-hand entropy**: sum of four-finger position differences + repeated-finger penalties (`repeat_punish=10`, p weight halved; other fingers doubled; `preUsedFingers` multiplied by 0.5 again).
 - **Right-hand positioning**: `new` format `hand_position = -0.6*avg+3.6`, legacy formats `0.6*avg-0.6`; p finger weight is 3 in `avg`; plucking amplitude `0.725*|P0-P1|/(max_string+1)` for new format, `0.003*6/(max_string+1)` for legacy formats.
 - **Left-hand animation timing**: `press_duration = FPS/16`, `elapsed_frame = 3*press_duration`, finger lift `1.2*press_duration`, `press_distance = |P0-P1|/5`; the gap to the next frame determines which hold/lift/ready frames are inserted.

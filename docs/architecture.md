@@ -94,8 +94,8 @@ Blender add-on (src/fret_dance_addon)
   - Single lowercase letter (e.g. `e`) returns `KEYNOTES[upper] + 12`;
   - Note name + single digit: lowercase (`c1`) returns `KEYNOTES + 12*(octave+1)`, uppercase (`C1`) returns `KEYNOTES - 12*octave`; with `#` an extra `+1` is added (e.g. `C#1`);
   - Invalid format prints a message and returns `False`.
-- **String model `GuitarString`**: `stringIndex` starts at 0, where 0 is the highest-pitched string; `getFretByNote(note)` computes `note - baseNote`, returning `False` if outside `0..23`.
-- **Guitar model `Guitar`**: defaults `stringDistance = 0.85`, `fullString = 64.7954` (used for geometric distance in left-hand entropy); `use_harm_note` enables harmonics; `harm_notes` generates 5 harmonic positions per string: fret 5 (+24), fret 7 (+19), fret 12 (+12), fret 4 (+28), fret 9 (+28).
+- **String model `GuitarString`**: `stringIndex` starts at 0, where 0 is the highest-pitched string; `getFretByNote(note, max_fret=22)` computes `note - baseNote`, returning `False` if outside `0..max_fret`.
+- **Guitar model `Guitar`**: defaults `stringDistance = 0.85`, `fullString = 64.7954` (used for geometric distance in left-hand entropy), `max_fret = 22`; `use_harm_note` enables harmonics; `harm_notes` generates 5 harmonic positions per string: fret 5 (+24), fret 7 (+19), fret 12 (+12), fret 4 (+28), fret 9 (+28).
 - **Default tunings** (`FretDancer.GUITAR_TYPE_OPTIONS`, high to low string): guitar `["e", "b", "G", "D", "A", "E1"]`; bass `["G1", "D1", "A1", "E2"]`.
 
 ### 3.3 Left-Hand Solver
@@ -103,7 +103,7 @@ Blender add-on (src/fret_dance_addon)
 #### 3.3.1 Chord Position Enumeration (`src/utils/utils.py`)
 
 - `convertNotesToChord(notes, guitar)`: enumerates positions for every note on every string —
-  - Normal fretting: `getFretByNote` gives frets 0..23; **on lower strings (index > 2), normal fretting above fret 16 is disallowed**;
+  - Normal fretting: `getFretByNote(note, guitar.max_fret)` gives frets `0..max_fret` (`max_fret` defaults to 22 and can be set to 16~30 via `--max-fret` / Gradio `max fret`; the note ceiling is the highest string's base note + `max_fret`); **on lower strings (index > 2), normal fretting above fret 16 is disallowed**;
   - When harmonics are enabled, matching harmonic frets are added;
   - Takes the Cartesian product of all note positions and filters: no two notes on the same string; no more than 4 distinct non-zero frets (four fingers cannot fret more); fret span limit: `max - min ≤ 5 when minFret < 8`, `max - min ≤ 6 when minFret ≥ 8`.
 - `convertChordTofingerPositions(chord)`: assigns left-hand fingers 1..4 to every non-open note (open strings get no finger), filters with `verifyValidCombination()` and deduplicates:
@@ -121,7 +121,7 @@ Blender add-on (src/fret_dance_addon)
   2. Computes the new hand position: `newHandPosition = max(1, min(fretted notes) - (min(fretted finger index) - 1))`; keeps the old position if no note is fretted.
   3. Unused fingers: when changing position they go straight to rest; otherwise they try to be kept (checked against conflicts with barre and pressed positions); index-finger barre can be kept conditionally; pinky is never kept and is set to `Open`.
   4. Resting fingers: default string is the median of used string indices (0 when hand position ≥ 17; when no string is used, string 2 for guitar and string 1 for bass), fret is `newHandPosition + fingerIndex - 1`.
-  5. `verifyValid(all_fingers)` checks: fret upper bound `22 - (4 - fingerIndex) - stringIndex`; at hand positions < 10, ring/pinky cannot stretch two frets; finger/fret monotonicity; adjacent finger fret gap ≤ 2× finger index gap; `fingerIndex > fret + 1` is invalid; same-fret finger/string ordering constraints; at most one fret gap > 1.
+  5. `verifyValid(all_fingers, max_fret)` checks: fret upper bound `max(max_fret - (4 - fingerIndex) - stringIndex, 16)` (`max_fret` comes from `guitar.max_fret`); at hand positions < 10, ring/pinky cannot stretch two frets; finger/fret monotonicity; adjacent finger fret gap ≤ 2× finger index gap; `fingerIndex > fret + 1` is invalid; same-fret finger/string ordering constraints; at most one fret gap > 1.
   6. Entropy `calculateDiff()`: changing hand position adds an extra `0.025` for each pressed old finger; each finger's movement distance is `sqrt((Δstring × 0.85)² + ΔfretPosition²)`, where fret distance is `fullString × |lerp_by_fret(0, 0.5, oldFret) - lerp_by_fret(0, 0.5, newFret)|`; a newly pressed finger adds another `0.025`.
 - **Candidate pool `HandPoseRecordPool`**: the pipeline uses `HandPoseRecordPool(100)`; `check_insert_index` inserts in ascending cumulative entropy and drops the tail when exceeding capacity (keeping the best 100); if the pool is empty after a chord, it copies the last pose from the previous round as a fallback and prints a notice.
 - **Recorder save `HandPoseRecorder.save()`**: skips the initial pose, writes each record with `real_tick`, `frame`, `leftHand` (each finger has `fingerIndex` and `fingerInfo{stringIndex, stringIndices, fret, press}`), `use_barre`, `hand_position`; after a stable sort by `frame`, records on the same frame are merged into one chord pose by `_merge_left_hand_records()`: open-string entries (`fingerIndex == -1`) are kept and deduplicated by `fingerInfo`; for the same finger, a pressed state (`0 < press < 5`) is preferred, otherwise the later record wins; `use_barre`/`hand_position`/`real_tick` come from the later record. Prints same-frame merge statistics on save.

@@ -23,7 +23,7 @@ from tqdm import tqdm
 from src.HandPoseRecorder import HandPoseRecordPool, HandPoseRecorder, RightHandRecorder
 from src.animate.animate import leftHand2Animation, rightHand2Animation, ElectronicRightHand2Animation, addPitchwheel, animated_guitar_string
 from src.guitar.Guitar import Guitar
-from src.guitar.GuitarString import createGuitarStrings, getKeynoteByValue
+from src.guitar.GuitarString import DEFAULT_MAX_FRET, createGuitarStrings, getKeynoteByValue
 from src.guitar.MusicNote import MusicNote
 from src.hand.LeftFinger import LeftFinger, get_string_indices
 from src.hand.LeftHand import LeftHand
@@ -48,6 +48,10 @@ GUITAR_TYPE_OPTIONS = {
     "guitar": ["e", "b", "G", "D", "A", "E1"],
     "bass": ["G1", "D1", "A1", "E2"],
 }
+
+# 最高可用品位的可调范围
+MAX_FRET_MIN = 16
+MAX_FRET_MAX = 30
 
 
 def resolve_midi_path(midi_arg: str) -> Path:
@@ -102,6 +106,21 @@ def parse_fps(value) -> int | float:
     return fps
 
 
+def parse_max_fret(value) -> int:
+    """解析最高可用品位：必须为 16~30 之间的整数"""
+    try:
+        max_fret = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"无效的最高品位：{value}")
+    if not math.isfinite(max_fret) or not max_fret.is_integer():
+        raise ValueError(f"最高品位必须为整数：{value}")
+    max_fret = int(max_fret)
+    if max_fret < MAX_FRET_MIN or max_fret > MAX_FRET_MAX:
+        raise ValueError(
+            f"最高品位必须在 {MAX_FRET_MIN}~{MAX_FRET_MAX} 之间，当前为：{value}")
+    return max_fret
+
+
 def list_track_note_counts(midi_path: str) -> list:
     """列出 MIDI 文件每个轨道的名称和音符数，返回 (轨道号, 名称, 音符数) 列表"""
     mid_file = MidiFile(midi_path)
@@ -120,7 +139,7 @@ def generateLeftHandRecorder(guitarNote, guitar: Guitar, handPoseRecordPool: Han
         return current_recorder_num, previous_recorder_num
     real_tick = guitarNote["real_tick"]
     min_note = guitar.guitarStrings[-1].getBaseNote()
-    max_note = guitar.guitarStrings[0].getBaseNote() + 22
+    max_note = guitar.guitarStrings[0].getBaseNote() + guitar.max_fret
     notes = processedNotes(notes, min_note, max_note, seed)
 
     # calculate all possible chords, including the position information of notes on the guitar. 计算所有可能的和弦,包含音符在吉他上的位置信息。
@@ -342,10 +361,12 @@ def run_generation_pipeline(
     seed: int | None = None,
     disable_barre: bool = False,
     use_harm_note: bool = False,
+    max_fret: int = DEFAULT_MAX_FRET,
 ) -> dict:
     """CLI 与 Gradio 共用的完整生成管线，返回所有产物路径。"""
     ensure_output_dirs()
     FPS = parse_fps(FPS)
+    max_fret = parse_max_fret(max_fret)
     if isinstance(note_offset, bool):
         # 兼容旧版布尔参数：False=0，True=-12
         note_offset = -12 if note_offset else 0
@@ -418,7 +439,7 @@ def run_generation_pipeline(
     for i, string in enumerate(guitar_string_list):
         print(f"弦{i}的音符范围是: {string.getBaseNote()} ~ {string.getBaseNote() + 12}")
 
-    guitar = Guitar(guitar_string_list, use_harm_note)
+    guitar = Guitar(guitar_string_list, use_harm_note, max_fret=max_fret)
     leftFingers = [
         LeftFinger(1, guitar_string_list[1], 5),
         LeftFinger(2, guitar_string_list[1], 6),
@@ -531,12 +552,12 @@ def run_generation_pipeline(
     }
 
 
-def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number: int, FPS: int | float, guitar_string_notes: List[str], note_offset: int, capo_number: int, seed: int | None = None, disable_barre: bool = False, use_harm_note: bool = False) -> str:
+def main(avatar: str, midiFilePath: str, track_number: List[int], channel_number: int, FPS: int | float, guitar_string_notes: List[str], note_offset: int, capo_number: int, seed: int | None = None, disable_barre: bool = False, use_harm_note: bool = False, max_fret: int = DEFAULT_MAX_FRET) -> str:
     """Gradio 入口使用的兼容封装，内部调用公共生成管线。"""
     result = run_generation_pipeline(
         avatar, midiFilePath, track_number, channel_number, FPS,
         guitar_string_notes, note_offset, capo_number,
-        seed, disable_barre, use_harm_note,
+        seed, disable_barre, use_harm_note, max_fret,
     )
     finall_info = (
         f"全部执行完毕:\n"

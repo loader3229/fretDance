@@ -75,6 +75,7 @@ uv run FretDanceOpenSource.py generate -a asuka -m lemon -t 1
 | `--note-offset` | `0` | MIDI 所有音符的偏移半音数（`-12` 等于降一个八度，支持正负整数） |
 | `--disable-barre` | 关 | 禁用横按 |
 | `--use-harm-note` | 关 | 启用泛音（5/7/12/4/9 品泛音位置） |
+| `--max-fret` | `22` | 生成动作时允许使用的最高品位，可调范围 16~30（Gradio 中对应 `max fret`） |
 | `--seed` | 无 | 随机种子（整数），使音符精简、左手动画抖动与旧版右手定位结果可复现 |
 
 > 兼容说明：`--octave-down` 是隐藏的旧参数，等价于 `--note-offset -12`；输出文件名为 `{midi名}_{轨道号}_{用途}.json`（多轨用下划线连接，如 `lemon_1_2_…`），动画文件额外带 `{角色}_` 前缀。
