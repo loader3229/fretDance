@@ -67,6 +67,8 @@ uv sync --extra ui
 uv run main.py
 ```
 
+Windows 下也可以直接双击仓库根目录的 `run_gradio.cmd`，脚本会自动切换到仓库根目录并优先通过 `uv run --extra ui main.py` 启动。
+
 浏览器自动打开本地页面，功能与 CLI 一致：扫描 MIDI 信息、选角色/轨道/通道/弦音高、音符偏移/变调夹/随机种子、禁用横按、启用泛音、提交生成。吉他类型默认 `auto`，会按角色后缀自动选择（`_B` 为贝斯，其余为吉他），也可手动指定或勾选自定义弦音高。运行期间新增素材后，可点击「refresh assets 刷新 MIDI 和角色列表」手动刷新下拉列表。注意界面默认 FPS 为 **30**（CLI 默认 24）。
 
 ## 5. Blender 插件导入
@@ -97,4 +99,4 @@ uv run main.py
 uv run python -m unittest discover -s tests -p "test*.py"
 ```
 
-测试覆盖左手按弦合法性校验、MIDI 解析与帧换算、右手拨法以及 `--seed` 相关可复现性逻辑（`tests/` 下 4 个测试文件）。CI 会安装 `dev` 依赖后执行 `ruff check .` 与 `pytest -q`。
+测试覆盖左手按弦合法性校验、横按多弦拨弦、MIDI 解析与帧换算（含多轨同 tick 合并、tempo 边界、velocity=0）、推弦边界、右手拨法、`--seed` 可复现性、CLI 路径与参数、公共生成管线、记录器帧调整、音名解析，以及 Gradio 参数对齐（共 11 个测试文件；未安装 `ui` 依赖时 Gradio 测试会自动跳过）。CI 会安装 `dev` 依赖后执行 `ruff check .` 与 `pytest -q`。

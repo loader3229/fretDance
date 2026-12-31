@@ -205,6 +205,18 @@ def midiToGuitarNotes(midiFilePath: str, useTracks: List[int], useChannel: int =
 
     # notes_map，pitch_wheel_map,messages都按real_tick排序
     notes_map = sorted(notes_map, key=lambda x: x['real_tick'])
+    # 多个轨道在同一 tick 的音符需要合并成同一个和弦事件
+    merged_notes_map = []
+    for item in notes_map:
+        if merged_notes_map and merged_notes_map[-1]['real_tick'] == item['real_tick']:
+            merged_notes_map[-1]['notes'] = sorted(
+                set(merged_notes_map[-1]['notes'] + item['notes']))
+        else:
+            merged_notes_map.append({
+                'notes': sorted(set(item['notes'])),
+                'real_tick': item['real_tick'],
+            })
+    notes_map = merged_notes_map
     pitch_wheel_map = sorted(pitch_wheel_map, key=lambda x: x['real_tick'])
     messages = sorted(messages, key=lambda x: x['real_tick'])
 

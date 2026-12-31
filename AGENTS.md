@@ -31,13 +31,13 @@ uv run python -m unittest discover -s tests -p "test*.py"   # 运行全部测试
 - `src/animate` 动画数据生成；`src/guitar` 吉他/弦/音符模型；`src/hand` 左右手求解；`src/midi` MIDI 解析；`src/utils` 工具
 - `src/HandPoseRecorder.py` 平铺在 `src/` 根（不在子包内），导入路径为 `src.HandPoseRecorder`
 - `src/fret_dance_addon/` 是 Blender 插件（打包为 zip 安装，目标 Blender 4.5），其中的 `readme.md` / `one_click_init.md` 随插件分发，**不要移到 docs/**。用 Blender MCP 实测插件时，先把改动文件复制到已安装目录 `%APPDATA%\Blender Foundation\Blender\4.5\scripts\addons\fret_dance_addon\` 再重载插件，否则测试的是旧代码
-- `asset/controller_infos/*.json` 角色配置（已被 .gitignore 忽略，仓库里可能看不到）；`asset/midi/` 存放 MIDI（同样被忽略）
+- `asset/controller_infos/*.json` 角色配置、`asset/midi/` MIDI 素材：新增文件被 .gitignore 忽略，仓库中仅保留部分已跟踪的示例素材
 - `output/` 全部为生成产物，勿手改、勿提交
 
 ## 关键规则
 
 1. **角色名后缀决定演奏方式**：`_E` 结尾 = 电吉他（匹克，右手由左手直接推导）；`_B` 结尾 = 贝斯（4 弦，默认定弦 `G1,D1,A1,E2`）；其余 = 古典吉他/指弹。MIDI 谱面必须与角色类型匹配。
-2. **弦音高表示**：如 `"e, b, G, D, A, E1"`，从高音弦到低音弦；大小写与数字后缀表示八度，解析见 `FretDanceOpenSource.py` 的 `parse_string_notes`。
+2. **弦音高表示**：如 `"e, b, G, D, A, E1"`，从高音弦到低音弦；大小写与数字后缀表示八度，解析见 `FretDancer.py` 的 `parse_string_notes`。
 3. **依赖以 pyproject.toml 为准**（uv.lock 同步）；`requirements.txt` 是旧版 pinned 清单，仅老用户使用，新增依赖不加进去。
 4. 代码注释、日志、CLI 输出均为中文（部分双语），保持风格一致。
 5. 输出文件名格式固定为 `{midi名}_{轨道号}_{用途}.json`（动画文件带 `{角色}_` 前缀）；路径常量集中在 `src/utils/paths.py`，输出文件命名与拼接逻辑统一在 `FretDancer.py` 的 `run_generation_pipeline()`（CLI 与 Gradio 共用）。

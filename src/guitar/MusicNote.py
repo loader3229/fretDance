@@ -58,9 +58,11 @@ def getCurrentKeynotes(octave: int) -> dict[str, int]:
         if octave == 0:
             newkey = key
         elif octave > 0:
-            octave = octave - 1
-            newkey = (key[0] + str(octave) + key[1:]
-                      ).lower() if octave > 0 else key.lower()
+            # 小写表示高八度；超过一个八度时用数字后缀表示（如 c1）
+            shifted_octave = octave - 1
+            newkey = (
+                key[0] + str(shifted_octave) + key[1:]
+            ).lower() if shifted_octave > 0 else key.lower()
         else:
             newkey = key[0] + str(-octave) + key[1:]
         current_keynotes[newkey] = value + 12 * octave

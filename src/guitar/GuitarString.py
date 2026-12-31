@@ -84,7 +84,9 @@ def getKeynoteByValue(value: str) -> Any:
     # 处理带#号的音符（不带数字）
     elif "#" in value and value.replace("#", "").upper() in KEYNOTES:
         base_note = value.replace("#", "").upper()
-        return KEYNOTES[base_note] + 1
+        # 小写表示高音，大写表示低音
+        octave_offset = 12 if value[0].islower() else 0
+        return KEYNOTES[base_note] + 1 + octave_offset
     # 处理不带数字的大写音符
     elif value.isupper() and value in KEYNOTES:
         return KEYNOTES[value]

@@ -7,7 +7,7 @@ FretDance 的核心思想（见根目录 `__init__.py` 的原始注释）：把 
 ```
 MIDI 文件 (asset/midi)
    │  src/midi/midiToNote.py
-   │    midiToGuitarNotes() → notes_map（音符→(弦,品)候选）+ pitch_wheel_map（推弦）
+   │    midiToGuitarNotes() → notes_map（多轨同一 tick 的音符合并去重后得到和弦序列）+ pitch_wheel_map（推弦）
    │    get_tempo_changes() / calculate_frame() → tick→帧 换算
    ▼
 左手求解 (src/hand + src/guitar)
@@ -44,7 +44,7 @@ Blender 插件 (src/fret_dance_addon)
 | `src/midi/midiToNote.py` | MIDI 解析：轨道/通道过滤、音符偏移、变调夹、音符→吉他位置映射、tick→帧换算 |
 | `src/guitar/` | 领域模型：`Guitar`（弦集合、泛音开关）、`GuitarString`（定弦与音域）、`MusicNote`（音名↔MIDI 号）、`GuitarNote` |
 | `src/hand/` | 求解核心：`LeftFinger`/`LeftHand`（按弦指型、横按）、`RightHand`（拨指分配与合法性校验） |
-| `src/HandPoseRecorder.py` | 轨迹记录池：熵累计、top-N 剪枝、序列化保存（平铺在 `src/` 根，导入路径 `src.HandPoseRecorder`） |
+| `src/HandPoseRecorder.py` | 轨迹记录池：熵累计、top-N 剪枝、序列化保存；同一帧的多条记录会顺延到后续帧而不是丢弃（平铺在 `src/` 根，导入路径 `src.HandPoseRecorder`） |
 | `src/animate/animate.py` | 记录器数据 → 逐帧控制器位置 JSON（含左手锚点插值、弦动画、推弦） |
 | `src/utils/` | 和弦↔指法转换、几何求交、lip sync 信息等工具 |
 | `src/fret_dance_addon/` | Blender 插件（独立分发）：控制器初始化、状态 Set/Load、读取动画 JSON 写关键帧。详见插件目录内 `readme.md` / `one_click_init.md` |
@@ -75,4 +75,4 @@ Blender 插件 (src/fret_dance_addon)
 - **角色差异集中在后缀分支**：`avatar.endswith("_E")` 决定电吉他路径，`_B`/其他走指弹路径，定弦默认值随角色后缀切换。
 - **横按数据兼容**：角色配置缺少 `BARRE_LEFT_HAND_POSITIONS`（或其中缺少 `I_L`）时，`leftHand2Animation` 会自动禁用横按并打印警告，避免读取横按数据时崩溃。
 - **Blender 插件与生成端只通过 JSON 耦合**：插件不依赖 Python 端代码；控制器命名约定（`Fret_P0~P3`、`H_L`/`HP_L`/`T_R` 等）是两端的隐式协议，详见 [one_click_init.md](../src/fret_dance_addon/one_click_init.md) 的"面板与代码对照"一节。
-- **已知局限**：测试覆盖仍有限（`tests/` 下 4 个测试文件）；已配置 `ruff` 与 `pytest` 的 CI（`.github/workflows/ci.yml`）；本仓库已停止功能开发。
+- **已知局限**：测试覆盖仍在完善中（`tests/` 下 11 个测试文件，Gradio 相关测试需要安装 `ui` 依赖）；已配置 `ruff` 与 `pytest` 的 CI（`.github/workflows/ci.yml`）；本仓库已停止功能开发。

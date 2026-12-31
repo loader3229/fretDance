@@ -9,9 +9,9 @@ def lower_octave(midiFilePath: str, outputFilePath: str):
     useage:将midi文件里所有的音符降八度再另存
     """
     mid = MidiFile(midiFilePath)
-    new_mid = MidiFile()
+    new_mid = MidiFile(type=mid.type, ticks_per_beat=mid.ticks_per_beat)
 
-    for i, track in enumerate(mid.tracks):
+    for track in mid.tracks:
         new_track = MidiTrack()
         new_mid.tracks.append(new_track)
 

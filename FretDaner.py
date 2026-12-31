@@ -3,10 +3,7 @@ from FretDancer import *  # noqa: F401,F403
 from FretDancer import (
     generateLeftHandRecorder,
     generateRightHandRecorder,
-    leftHand2ElectronicRightHand,
     main,
-    update_recorder_pool,
-    update_right_hand_recorder_pool,
 )
 from src.utils.paths import midi_path
 
