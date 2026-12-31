@@ -37,6 +37,18 @@ def nested_dict():
     return defaultdict(nested_dict)
 
 
+def _get_world_location(obj):
+    """获取对象世界坐标位置（Set/导出/导入统一使用世界坐标）"""
+    return obj.matrix_world.translation.copy()
+
+
+def _set_world_location(obj, location):
+    """按世界坐标设置对象位置（自动换算为相对父级的局部 location）"""
+    matrix_world = obj.matrix_world.copy()
+    matrix_world.translation = mathutils.Vector(location)
+    obj.matrix_world = matrix_world
+
+
 class BaseState():
     def __init__(self, instruments: Instruments):
         self.instruments: Instruments = instruments
@@ -634,14 +646,12 @@ class BaseState():
             if direction == "set":
                 # 解锁记录器位置
                 self.unlock_object_location(target_obj)
-            # 按世界坐标拷贝位置：控制器可能挂在不同的父级下（如手指控制器挂在拇指/
-            # 手掌控制器下、控制器挂在角色骨架下），直接拷贝局部location会把相对
-            # 父级的坐标当成世界坐标写入记录器。update()保证刚被移动过的源对象
-            # matrix_world是最新的
+            # 统一按世界坐标传输：控制器/记录器可能挂在骨架骨骼、吉他或父控制器下，
+            # 导出、导入与动画写入同样以世界坐标为准
+            # （export_controller_info / import_controller_info / insert_values）
+            # update()保证刚被移动过的源对象matrix_world是最新的
             bpy.context.view_layer.update()
-            matrix_world = target_obj.matrix_world.copy()
-            matrix_world.translation = source_obj.matrix_world.translation
-            target_obj.matrix_world = matrix_world
+            _set_world_location(target_obj, source_obj.matrix_world.translation)
         elif transfer_type == "rotation":
             if direction == "set":
                 # 解锁记录器旋转
@@ -948,6 +958,9 @@ class BaseState():
 
         result = nested_dict()
 
+        # 确保所有物体的matrix_world是最新的（位置数据统一导出世界坐标）
+        bpy.context.view_layer.update()
+
         # 导出左手手指位置控制器信息
         print("导出左手手指位置控制器信息...")
         for recorder_key, recorder_name in self.left_hand_position_recorders.items():
@@ -967,7 +980,7 @@ class BaseState():
                             if ctrl_name == controller_name:
                                 controller_name = ctrl_name
                                 break
-                        result['BARRE_LEFT_HAND_POSITIONS'][position_name][controller_name] = obj.location
+                        result['BARRE_LEFT_HAND_POSITIONS'][position_name][controller_name] = _get_world_location(obj)
                 else:
                     # 其他状态 (Normal, Outer, Inner)
                     parts = recorder_key.split('_')
@@ -978,11 +991,11 @@ class BaseState():
                         controller_name = controller_name.upper()
 
                         if state_name == 'normal':
-                            result['NORMAL_LEFT_HAND_POSITIONS'][position_name][controller_name] = obj.location
+                            result['NORMAL_LEFT_HAND_POSITIONS'][position_name][controller_name] = _get_world_location(obj)
                         elif state_name == 'outer':
-                            result['OUTER_LEFT_HAND_POSITIONS'][position_name][controller_name] = obj.location
+                            result['OUTER_LEFT_HAND_POSITIONS'][position_name][controller_name] = _get_world_location(obj)
                         elif state_name == 'inner':
-                            result['INNER_LEFT_HAND_POSITIONS'][position_name][controller_name] = obj.location
+                            result['INNER_LEFT_HAND_POSITIONS'][position_name][controller_name] = _get_world_location(obj)
 
         # 导出指板位置记录器信息
         print("导出指板位置记录器信息...")
@@ -994,7 +1007,7 @@ class BaseState():
                 if len(parts) >= 3:
                     position_name = parts[1].capitalize(
                     ) + "_" + parts[2].upper()
-                result['LEFT_FINGER_POSITIONS'][position_name] = obj.location
+                result['LEFT_FINGER_POSITIONS'][position_name] = _get_world_location(obj)
 
         # 导出旋转控制器信息
         print("导出旋转控制器信息...")
@@ -1022,7 +1035,7 @@ class BaseState():
         for recorder_key, recorder_name in self.right_hand_position_recorders.items():
             if recorder_name in bpy.data.objects:
                 obj = bpy.data.objects[recorder_name]
-                result['RIGHT_HAND_POSITIONS'][recorder_name] = obj.location
+                result['RIGHT_HAND_POSITIONS'][recorder_name] = _get_world_location(obj)
 
         # 导出右手旋转控制器信息
         print("导出右手旋转控制器信息...")
@@ -1046,13 +1059,13 @@ class BaseState():
             if guideline_name in bpy.data.objects:
                 obj = bpy.data.objects[guideline_name]
 
-                # 获取四元数并转换为方向向量
-                obj_quaternion_normalized = obj.rotation_quaternion.normalized()
-                rot_matrix = obj_quaternion_normalized.to_matrix()
-                vec = rot_matrix @ mathutils.Vector((0, 0, 1))
+                # 方向向量取世界空间朝向（与位置数据同坐标系）：辅助线可能挂在
+                # 旋转过的父级下，仅用局部旋转会得到错误方向
+                obj_quaternion = obj.matrix_world.to_quaternion().normalized()
+                vec = obj_quaternion @ mathutils.Vector((0, 0, 1))
 
                 result['RIGHT_HAND_LINES'][guideline_name]['vector'] = vec
-                result['RIGHT_HAND_LINES'][guideline_name]['location'] = obj.location
+                result['RIGHT_HAND_LINES'][guideline_name]['location'] = _get_world_location(obj)
 
         # 写入文件
         data = json.dumps(result, default=list, indent=4)
@@ -1091,6 +1104,9 @@ class BaseState():
 
             loaded_info = []  # 用于记录成功加载的信息
 
+            # 确保父级世界矩阵是最新的（位置数据统一按世界坐标写入）
+            bpy.context.view_layer.update()
+
             # 导入左手手指位置控制器信息
             print("导入左手手指位置控制器信息...")
             left_hand_loaded = 0
@@ -1112,7 +1128,7 @@ class BaseState():
                                     if ctrl_name == controller_name:
                                         controller_name = ctrl_name
                                         break
-                                obj.location = result['BARRE_LEFT_HAND_POSITIONS'][position_name][controller_name]
+                                _set_world_location(obj, result['BARRE_LEFT_HAND_POSITIONS'][position_name][controller_name])
                                 left_hand_loaded += 1
                         else:
                             # 其他状态 (Normal, Outer, Inner)
@@ -1125,11 +1141,11 @@ class BaseState():
                                 controller_name = controller_name.upper()
 
                                 if state_name == 'normal':
-                                    obj.location = result['NORMAL_LEFT_HAND_POSITIONS'][position_name][controller_name]
+                                    _set_world_location(obj, result['NORMAL_LEFT_HAND_POSITIONS'][position_name][controller_name])
                                 elif state_name == 'outer':
-                                    obj.location = result['OUTER_LEFT_HAND_POSITIONS'][position_name][controller_name]
+                                    _set_world_location(obj, result['OUTER_LEFT_HAND_POSITIONS'][position_name][controller_name])
                                 elif state_name == 'inner':
-                                    obj.location = result['INNER_LEFT_HAND_POSITIONS'][position_name][controller_name]
+                                    _set_world_location(obj, result['INNER_LEFT_HAND_POSITIONS'][position_name][controller_name])
                                 left_hand_loaded += 1
                     except KeyError as e:
                         warn(f"缺少左手位置数据键 {e}，跳过 {recorder_name}")
@@ -1150,7 +1166,7 @@ class BaseState():
                         if len(parts) >= 3:
                             position_name = parts[1].capitalize(
                             ) + "_" + parts[2].upper()
-                        obj.location = result['LEFT_FINGER_POSITIONS'][position_name]
+                        _set_world_location(obj, result['LEFT_FINGER_POSITIONS'][position_name])
                         fret_loaded += 1
                     except KeyError as e:
                         warn(f"缺少指板位置数据键 {e}，跳过 {recorder_name}")
@@ -1196,7 +1212,7 @@ class BaseState():
                 if recorder_name in bpy.data.objects:
                     try:
                         obj = bpy.data.objects[recorder_name]
-                        obj.location = result['RIGHT_HAND_POSITIONS'][recorder_name]
+                        _set_world_location(obj, result['RIGHT_HAND_POSITIONS'][recorder_name])
                         right_hand_loaded += 1
                     except KeyError as e:
                         warn(f"缺少右手位置数据键 {e}，跳过 {recorder_name}")
@@ -1239,16 +1255,22 @@ class BaseState():
                     try:
                         obj = bpy.data.objects[guideline_name]
                         guideline_data = result['RIGHT_HAND_LINES'][guideline_name]
-                        obj.location = guideline_data['location']
-                        # 恢复朝向：导出时的 vector 是局部 +Z 方向经旋转后的结果，
-                        # 取把 (0, 0, 1) 转到该方向的最小旋转，统一使用四元数旋转模式
+                        _set_world_location(obj, guideline_data['location'])
+                        # 恢复朝向：导出时的 vector 是世界空间下 +Z 方向，取把 (0, 0, 1)
+                        # 转到该方向的最小旋转；辅助线可能挂在旋转过的父级下，需再换算为局部旋转
                         vector_data = guideline_data.get('vector')
                         if vector_data is not None:
                             vector = mathutils.Vector(vector_data)
                             if vector.length > 0:
-                                obj.rotation_mode = 'QUATERNION'
-                                obj.rotation_quaternion = mathutils.Vector(
+                                world_rotation = mathutils.Vector(
                                     (0, 0, 1)).rotation_difference(vector.normalized())
+                                if obj.parent is not None:
+                                    parent_rotation = obj.parent.matrix_world.to_quaternion()
+                                    local_rotation = parent_rotation.inverted() @ world_rotation
+                                else:
+                                    local_rotation = world_rotation
+                                obj.rotation_mode = 'QUATERNION'
+                                obj.rotation_quaternion = local_rotation
                         guideline_loaded += 1
                     except KeyError as e:
                         warn(f"缺少辅助线数据键 {e}，跳过 {guideline_name}")

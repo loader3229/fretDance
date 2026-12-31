@@ -69,10 +69,10 @@ uv run python src/utils/lower_octave.py <in.mid> [-o <out.mid>]   # MIDI 整体�
 | `src/utils/avatar_adapter.py` | `load_avatar_data`、`get_right_hand_format`、`is_legacy_avatar`、`supports_barre` | 角色 JSON 缓存与归一化；格式探测 `new`/`legacy_2025`/`old_ball`/`legacy_2024` |
 | `src/utils/paths.py` | 路径常量、`ensure_output_dirs`、`controller_info_path`、`midi_path` | 全部基于仓库根目录的绝对路径 |
 | `src/fret_dance_addon/__init__.py` | `FRET_DANCE_OT_*`、`WM_OT_mmd2blender_initialize`、面板 | 插件入口与操作器；`bl_info` 要求 Blender 4.5 |
-| `src/fret_dance_addon/base_states.py` | `BaseState`、`export_controller_info`、`import_controller_info`、`transfer_left_hand_state`、`transfer_right_hand_state`、`bind_guitar_objects` | 控制器/记录器命名与创建、Set/Load（世界坐标传输）、人物信息 JSON、吉他绑定（`matrix_parent_inverse` 保持单位阵） |
+| `src/fret_dance_addon/base_states.py` | `BaseState`、`export_controller_info`、`import_controller_info`、`transfer_left_hand_state`、`transfer_right_hand_state`、`bind_guitar_objects` | 控制器/记录器命名与创建、Set/Load/导出/导入统一世界坐标、人物信息 JSON、吉他绑定（`matrix_parent_inverse` 保持单位阵） |
 | `src/fret_dance_addon/one_click_init.py` | `create_guitar_points`、`validate_guitar_points`、`one_click_initialize`、`right_hand_state_locations`、`record_base_states` | 6 定位点 → `Fret_P0~P3`（1 弦/最低弦 × 1 品/12 品）与右手三状态期望位置；详见 `one_click_init.md` |
 | `src/fret_dance_addon/mmd2blender.py` | `mmd2blender`、`move_objs_to_bones`、`set_iks` | MMD 骨骼改造：MCH/Tar 骨骼、手臂 IK（链长 2）与手指 IK（链长 3）、约束 |
-| `src/fret_dance_addon/make_animation.py` | `animate_hand`、`animate_string`、`clear_all_keyframe`、`clear_string_animation` | 写控制器关键帧、形态键 `s{弦}fret{品}` 与 `is_vib`；清理旧关键帧（`Tar*` 只清 Z 位置与形态键） |
+| `src/fret_dance_addon/make_animation.py` | `animate_hand`、`animate_string`、`clear_all_keyframe`、`clear_string_animation` | 写控制器关键帧（位置按世界坐标经 `matrix_world` 换算）、形态键 `s{弦}fret{品}` 与 `is_vib`；清理旧关键帧（`Tar*` 只清 Z 位置与形态键） |
 
 ## 数据流与中间产物
 

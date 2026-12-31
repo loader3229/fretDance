@@ -69,10 +69,10 @@ uv run python src/utils/lower_octave.py <in.mid> [-o <out.mid>]   # lower a MIDI
 | `src/utils/avatar_adapter.py` | `load_avatar_data`, `get_right_hand_format`, `is_legacy_avatar`, `supports_barre` | Avatar JSON cache and normalization; format detection `new`/`legacy_2025`/`old_ball`/`legacy_2024` |
 | `src/utils/paths.py` | Path constants, `ensure_output_dirs`, `controller_info_path`, `midi_path` | All absolute paths based on the repository root |
 | `src/fret_dance_addon/__init__.py` | `FRET_DANCE_OT_*`, `WM_OT_mmd2blender_initialize`, panel | Add-on entry and operators; `bl_info` requires Blender 4.5 |
-| `src/fret_dance_addon/base_states.py` | `BaseState`, `export_controller_info`, `import_controller_info`, `transfer_left_hand_state`, `transfer_right_hand_state`, `bind_guitar_objects` | Controller/recorder naming and creation, Set/Load (world-space transfer), avatar info JSON, guitar binding (`matrix_parent_inverse` stays identity) |
+| `src/fret_dance_addon/base_states.py` | `BaseState`, `export_controller_info`, `import_controller_info`, `transfer_left_hand_state`, `transfer_right_hand_state`, `bind_guitar_objects` | Controller/recorder naming and creation, Set/Load/export/import all in world space, avatar info JSON, guitar binding (`matrix_parent_inverse` stays identity) |
 | `src/fret_dance_addon/one_click_init.py` | `create_guitar_points`, `validate_guitar_points`, `one_click_initialize`, `right_hand_state_locations`, `record_base_states` | 6 anchors → `Fret_P0~P3` (string 1/lowest string × fret 1/12) and right-hand three-state expected positions; see `one_click_init.md` |
 | `src/fret_dance_addon/mmd2blender.py` | `mmd2blender`, `move_objs_to_bones`, `set_iks` | MMD armature conversion: MCH/Tar bones, arm IK (chain length 2) and finger IK (chain length 3), constraints |
-| `src/fret_dance_addon/make_animation.py` | `animate_hand`, `animate_string`, `clear_all_keyframe`, `clear_string_animation` | Writes controller keyframes, shape keys `s{string}fret{fret}` and `is_vib`; clears old keyframes (`Tar*` only clears Z location and shape keys) |
+| `src/fret_dance_addon/make_animation.py` | `animate_hand`, `animate_string`, `clear_all_keyframe`, `clear_string_animation` | Writes controller keyframes (positions are world coordinates converted via `matrix_world`), shape keys `s{string}fret{fret}` and `is_vib`; clears old keyframes (`Tar*` only clears Z location and shape keys) |
 
 ## Data Flow and Intermediate Artifacts
 

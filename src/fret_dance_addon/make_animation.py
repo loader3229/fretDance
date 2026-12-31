@@ -235,8 +235,12 @@ def insert_values(fingerInfos, missing_objects=None, failed_objects=None):
                 obj.rotation_quaternion = rotation
                 obj.keyframe_insert(data_path="rotation_quaternion")
             else:
+                # 动画数据的位置统一为世界坐标，需按父级换算后写入 controller 的局部 location
+                # （控制器/记录器可能挂在旋转/缩放的吉他物体或骨骼下）
                 value = mathutils.Vector(value)
-                obj.location = value
+                matrix_world = obj.matrix_world.copy()
+                matrix_world.translation = value
+                obj.matrix_world = matrix_world
                 obj.keyframe_insert(data_path="location")
             written += 1
         except Exception as e:
