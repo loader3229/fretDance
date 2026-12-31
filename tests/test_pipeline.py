@@ -278,6 +278,52 @@ class TestGenerationPipeline(unittest.TestCase):
         self.assertIn("轨道 1: TestSong —— 2 个音符", message)
 
 
+class TestElectronicRightHandRecorder(unittest.TestCase):
+    def test_empty_string_records_are_not_written(self):
+        recorder = [
+            {
+                "frame": 0,
+                "leftHand": [
+                    {
+                        "fingerIndex": 1,
+                        "fingerInfo": {
+                            "press": 0,
+                            "stringIndex": 2,
+                            "stringIndices": [2],
+                        },
+                    }
+                ],
+            },
+            {
+                "frame": 24,
+                "leftHand": [
+                    {
+                        "fingerIndex": -1,
+                        "fingerInfo": {
+                            "press": 0,
+                            "stringIndex": 2,
+                            "stringIndices": [2],
+                        },
+                    }
+                ],
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            recorder_file = tmp_path / "left_hand_recorder.json"
+            recorder_file.write_text(json.dumps(recorder), encoding="utf-8")
+            right_recorder_file = tmp_path / "right_hand_recorder.json"
+
+            FretDancer.leftHand2ElectronicRightHand(
+                str(recorder_file), str(right_recorder_file)
+            )
+            result = json.loads(right_recorder_file.read_text(encoding="utf-8"))
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["frame"], 24)
+        self.assertEqual(result[0]["strings"], [2])
+
+
 class TestElectronicRightHandAnimation(unittest.TestCase):
     def test_empty_strings_are_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:

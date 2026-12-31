@@ -128,6 +128,33 @@ def _normalize_rotations(data: Dict[str, Any]) -> None:
     normal.setdefault("Pend", normal.get("P3", normal.get("P0")))
 
 
+def _detect_right_hand_format(data: Dict[str, Any]) -> str:
+    """根据原始数据键名判断右手数据布局。"""
+    rhp = data.get("RIGHT_HAND_POSITIONS") or {}
+    if "Normal_P0_H_R" in rhp:
+        return "new"
+    lines = data.get("RIGHT_HAND_LINES") or {}
+    if lines.get("right_hand_normal_p0"):
+        return "legacy_2025"
+    if "T_ball" in rhp:
+        return "old_ball"
+    return "legacy_2024"
+
+
+def get_right_hand_format(data: Dict[str, Any]) -> str:
+    """返回右手数据布局；规范化后的数据会保留原始布局信息。"""
+    return data.get("_right_hand_format") or _detect_right_hand_format(data)
+
+
+def is_legacy_avatar(avatar: str) -> bool:
+    """判断角色原始数据是否缺少新版右手键名（用于 CLI 展示旧版本标记）。"""
+    if avatar not in _CACHE:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            load_avatar_data(avatar)
+    return bool(_CACHE[avatar].get("_is_legacy_avatar", False))
+
+
 def supports_barre(data: Dict[str, Any]) -> bool:
     """Return True when the dedicated barre interpolation is usable.
 
@@ -158,6 +185,16 @@ def load_avatar_data(avatar: str) -> Dict[str, Any]:
 
     with path.open("r", encoding="utf-8") as fh:
         data = json.load(fh)
+
+    if not data:
+        raise ValueError(f"角色数据为空：{path}")
+
+    # 必须在规范化之前记录原始布局，否则补全的 Normal_* 键会掩盖旧格式
+    rhp = data.get("RIGHT_HAND_POSITIONS") or {}
+    data["_right_hand_format"] = _detect_right_hand_format(data)
+    data["_is_legacy_avatar"] = (
+        "Normal_P0_H_R" not in rhp and "Normal_P3_H_R" not in rhp
+    )
 
     _normalize_right_hand_positions(data)
     _normalize_right_hand_lines(data)

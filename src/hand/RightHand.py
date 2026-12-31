@@ -2,9 +2,8 @@ from typing import List, Dict, Any
 import itertools
 from numpy import array, linalg
 import numpy as np
-import json
+from src.utils.avatar_adapter import get_right_hand_format, load_avatar_data
 from src.utils.caculateCrossPoint import get_cross_point
-from src.utils.paths import controller_info_path
 from src.utils.utils import getStringTouchPosition, slerp
 
 RIGHT_FINGERS = {
@@ -808,17 +807,17 @@ def calculateRightHandFingers(avatar_data: dict, rightFingerPositions: List[int]
 
     isArpeggio = usedRightFingers == []
 
-    # 根据角色数据的格式，选择对应版本的计算方法（兼容历史多个版本的数据格式）
-    right_hand_positions = avatar_data['RIGHT_HAND_POSITIONS']
-    if 'Normal_P0_H_R' in right_hand_positions:
+    # 根据角色原始数据的格式，选择对应版本的计算方法（兼容历史多个版本的数据格式）
+    right_hand_format = get_right_hand_format(avatar_data)
+    if right_hand_format == "new":
         # 新格式（如1-ToyamaKasumi_E、2-HanazonoTae_E）
         finger_method = new_finger_position_method
         hand_position_reversed = True
-    elif avatar_data['RIGHT_HAND_LINES'].get('right_hand_normal_p0', None):
+    elif right_hand_format == "legacy_2025":
         # 2025年8月的中间格式（如Jeht），键名为h0/h3/P4后缀
         finger_method = legacy_finger_position_method
         hand_position_reversed = False
-    elif 'T_ball' in right_hand_positions:
+    elif right_hand_format == "old_ball":
         # 旧格式（如asuka、Chihiro、mio_B），带有方向球和弦直线数据
         finger_method = old_finger_position_method
         hand_position_reversed = False
@@ -888,13 +887,11 @@ def calculateRightHandFingers(avatar_data: dict, rightFingerPositions: List[int]
 
 
 def calculateRightPick(avatar: str, stringIndex: int, isArpeggio: bool, should_stay_at_lower_position: bool, guitar_max_string_index: int = 5) -> Dict:
-    json_file = controller_info_path(avatar)
-    with open(json_file, 'r') as f:
-        data = json.load(f)
+    data = load_avatar_data(avatar)
 
     result = {}
 
-    if 'Normal_P3_H_R' not in data['RIGHT_HAND_POSITIONS']:
+    if get_right_hand_format(data) != "new":
         # 旧格式的电吉他角色（如Furina_E、miku_E）只记录了每根弦上p指的位置，
         # 拨片演奏时手掌和手臂作为子级不需要单独计算，只输出拇指位置即可
         fingerMoveDistanceWhilePlay = 0.009

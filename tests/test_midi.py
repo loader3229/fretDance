@@ -204,6 +204,31 @@ class TestMidiToGuitarNotes(unittest.TestCase):
         self.assertEqual(notes_map[0]["real_tick"], 0)
         self.assertEqual(notes_map[0]["notes"], [60, 64, 67])
 
+    def test_same_tick_pitchwheel_across_tracks_is_merged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            midi_file = Path(tmp) / "multi_track_pitchwheel.mid"
+            mid = MidiFile(ticks_per_beat=480)
+            meta_track = MidiTrack()
+            meta_track.append(MetaMessage("set_tempo", tempo=500000, time=0))
+            mid.tracks.append(meta_track)
+
+            track1 = MidiTrack()
+            track1.append(Message("pitchwheel", pitch=1000, channel=0, time=0))
+            track1.append(Message("pitchwheel", pitch=2000, channel=0, time=480))
+            mid.tracks.append(track1)
+
+            track2 = MidiTrack()
+            track2.append(Message("pitchwheel", pitch=3000, channel=0, time=0))
+            mid.tracks.append(track2)
+            mid.save(midi_file)
+
+            _, pitch_wheel_map, _ = midiToGuitarNotes(
+                str(midi_file), useTracks=[1, 2], useChannel=-1)
+
+        self.assertEqual(len(pitch_wheel_map), 2)
+        self.assertEqual(pitch_wheel_map[0], {"pitchwheel": 3000, "real_tick": 0})
+        self.assertEqual(pitch_wheel_map[1], {"pitchwheel": 2000, "real_tick": 480})
+
 
 class TestLowerOctave(unittest.TestCase):
     def test_preserves_ticks_per_beat_and_lowers_notes(self):

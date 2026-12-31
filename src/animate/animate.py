@@ -3,8 +3,7 @@ import numpy as np
 from numpy import array, linalg, cross
 from ..hand.LeftFinger import PRESSSTATE
 from ..hand.RightHand import calculateRightHandFingers, calculateRightPick
-from ..utils.avatar_adapter import supports_barre
-from ..utils.paths import controller_info_path
+from ..utils.avatar_adapter import load_avatar_data, supports_barre
 from ..utils.utils import lerp_by_fret, slerp
 from typing import Any
 
@@ -16,9 +15,7 @@ def leftHand2Animation(avatar: str, recorder: str, animation_json_path: str, FPS
     :params BPM: the BPM of the music
     :params FPS: the FPS of the animation
     :params seed: optional seed making the small random jitter reproducible."""
-    json_file = controller_info_path(avatar)
-    with open(json_file, "r") as f:
-        avatar_data = json.load(f)
+    avatar_data = load_avatar_data(avatar)
     # 角色没有可用的横按数据时自动禁用横按，避免读取 BARRE_LEFT_HAND_POSITIONS 时崩溃
     if not supports_barre(avatar_data):
         if not disable_barre:
@@ -557,11 +554,7 @@ def rightHand2Animation(avatar: str, recorder: str, animation: str, FPS: int, ma
     data_for_animation = []
     # 这里是计算按弦需要保持的时间
     elapsed_frame = int(FPS / 15)
-    json_file = controller_info_path(avatar)
-    with open(json_file, 'r') as f:
-        avatar_data = json.load(f)
-        if not avatar_data:
-            raise Exception("avatar_data is empty")
+    avatar_data = load_avatar_data(avatar)
 
     with open(recorder, "r") as f:
         handDicts = json.load(f)

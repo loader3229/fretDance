@@ -317,11 +317,12 @@ def leftHand2ElectronicRightHand(left_hand_recorder_file, right_hand_recorder_fi
                         strings.extend(get_string_indices(finger["fingerInfo"]))
 
                 strings = sorted(set(strings))
-
-                result.append({
-                    'frame': frame,
-                    'strings': strings,
-                })
+                # 没有可拨弦的弦（例如全是保持/未按弦状态）时跳过，避免写出空记录
+                if strings:
+                    result.append({
+                        'frame': frame,
+                        'strings': strings,
+                    })
 
                 progress.update(1)
 

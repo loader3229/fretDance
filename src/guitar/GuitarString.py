@@ -60,22 +60,18 @@ def getKeynoteByValue(value: str) -> Any:
         # 处理带#号的音符+数字（如C#1, c#1）
         if "#" in note_part and note_part.replace("#", "").upper() in KEYNOTES:
             base_note = note_part.replace("#", "").upper()
-            # 判断是高音还是低音
+            # 判断是高音还是低音：小写 c1 表示比 c 再高一个八度，大写 C1 表示比 C 低一个八度
             if note_part[0].islower():
-                # 小写表示高音
-                return KEYNOTES[base_note] + 12 * octave + 1
+                return KEYNOTES[base_note] + 12 * (octave + 1) + 1
             else:
-                # 大写表示低音
                 return KEYNOTES[base_note] - 12 * octave + 1
         # 处理普通音符+数字（如C1, c1）
         elif note_part.upper() in KEYNOTES:
             base_note = note_part.upper()
-            # 判断是高音还是低音
+            # 判断是高音还是低音：小写 c1 表示比 c 再高一个八度，大写 C1 表示比 C 低一个八度
             if note_part[0].islower():
-                # 小写表示高音
-                return KEYNOTES[base_note] + 12 * octave
+                return KEYNOTES[base_note] + 12 * (octave + 1)
             else:
-                # 大写表示低音
                 return KEYNOTES[base_note] - 12 * octave
         else:
             # 音符部分无效

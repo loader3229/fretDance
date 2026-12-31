@@ -1,9 +1,9 @@
 # FretDance-OpenSource CLI
 # 以 fretDancer.ipynb 为蓝本制作的命令行工具
 import argparse
-import json
 
 from src.midi.midiToNote import export_midi_info, get_tempo_changes
+from src.utils.avatar_adapter import is_legacy_avatar
 from src.utils.paths import (
     CONTROLLER_INFO_DIR,
     MIDI_DIR,
@@ -20,14 +20,6 @@ from FretDancer import (
 )
 
 VERSION = "2609"
-
-
-def is_legacy_avatar(avatar: str) -> bool:
-    """判断角色数据是否为旧版本格式（缺少新版右手键名 Normal_P0_H_R / Normal_P3_H_R）"""
-    with open(controller_info_path(avatar), encoding="utf-8") as f:
-        data = json.load(f)
-    positions = data.get("RIGHT_HAND_POSITIONS", {})
-    return "Normal_P0_H_R" not in positions and "Normal_P3_H_R" not in positions
 
 
 def list_avatars():
