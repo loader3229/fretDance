@@ -83,6 +83,35 @@ def find_musicdoll_performer():
     return None
 
 
+def get_musicdoll_instrument_type(performer=None) -> int:
+    """读取 MusicDoll 演奏者的乐器类型（0 指弹吉他 / 1 电吉他 / 2 贝斯）。"""
+    performer = performer or find_musicdoll_performer()
+    if performer is None:
+        return 0
+    skeleton = performer.get("skeleton")
+    if skeleton is not None:
+        value = skeleton.get("fret_dance_instrument")
+        if value is not None:
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                pass
+        raw = skeleton.get("fret_dance_controller_data")
+        if raw:
+            try:
+                data = json.loads(raw)
+                if isinstance(data, dict) and "instruments" in data:
+                    return int(data["instruments"])
+            except (json.JSONDecodeError, TypeError, ValueError):
+                pass
+    return 0
+
+
+def is_musicdoll_electric_guitar(performer=None) -> bool:
+    """判断当前 MusicDoll 演奏者是否为电吉他。"""
+    return get_musicdoll_instrument_type(performer) == 1
+
+
 def export_musicdoll_controller_info(file_name: str, performer=None) -> None:
     """读取 MusicDoll 演奏者状态，导出带 musicdoll 右手格式的 fretDance 控制器信息 JSON。"""
     performer = performer or find_musicdoll_performer()

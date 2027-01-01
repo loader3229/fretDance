@@ -12,10 +12,14 @@ from .base_states import (BaseState, Instruments, BasePositions, LeftHandStates,
                           RightHandStates, bind_guitar_objects)
 from .mmd2blender import mmd2blender
 from .musicdoll_import import (
-    export_musicdoll_controller_info, find_musicdoll_performer)
+    export_musicdoll_controller_info, find_musicdoll_performer,
+    is_musicdoll_electric_guitar)
 from .musicdoll_animation import (
     animate_hand_musicdoll, animate_string_musicdoll,
     clear_hand_keyframes_musicdoll, clear_string_animation_musicdoll)
+from .musicdoll_state import (
+    load_musicdoll_left_hand_state, load_musicdoll_right_hand_state,
+    set_musicdoll_left_hand_state, set_musicdoll_right_hand_state)
 from .one_click_init import create_guitar_points, one_click_initialize, get_string_count
 
 bl_info = {
@@ -241,6 +245,31 @@ class FRET_DANCE_OT_unbind_guitar(Operator):
         return {'FINISHED'}
 
 
+_MUSICDOLL_INVALID_LEFT_STATES = {
+    BasePositions.P0: [LeftHandStates.INNER],
+    BasePositions.P2: [LeftHandStates.INNER],
+    BasePositions.P1: [LeftHandStates.OUTER],
+    BasePositions.P3: [LeftHandStates.OUTER],
+}
+
+
+def _right_hand_state_items(_self, _context):
+    """右手状态下拉项：MusicDoll 电吉他角色额外提供摇把的 release/up/down。"""
+    items = [
+        ('0', "Low", "Low position"),
+        ('end', "End", "End position"),
+        ('3', "High", "High position"),
+    ]
+    performer = find_musicdoll_performer()
+    if performer is not None and is_musicdoll_electric_guitar(performer):
+        items.extend([
+            ('release', "Release", "Vibrato bar release"),
+            ('up', "Up", "Vibrato bar up"),
+            ('down', "Down", "Vibrato bar down"),
+        ])
+    return items
+
+
 class FRET_DANCE_OT_set_state(Operator):
     """Set hand states from controllers to recorders"""
     bl_idname = "fret_dance.set_state"
@@ -249,16 +278,36 @@ class FRET_DANCE_OT_set_state(Operator):
 
     def execute(self, context):
         scene = context.scene
-        base_state = BaseState(Instruments(int(scene.fret_dance_instruments)))
-
         # 获取左手状态
         base_position = BasePositions(scene.fret_dance_base_positions)
         left_hand_state = LeftHandStates(scene.fret_dance_left_hand_states)
+        right_hand_value = scene.fret_dance_right_hand_states
+
+        performer = find_musicdoll_performer()
+        if performer is not None:
+            invalid_states = _MUSICDOLL_INVALID_LEFT_STATES.get(base_position, [])
+            if left_hand_state in invalid_states:
+                valid_states = ', '.join(
+                    s.value for s in LeftHandStates if s not in invalid_states)
+                self.report(
+                    {'WARNING'}, f"左手不存在 {base_position.value} + {left_hand_state.value} 状态，已取消（{base_position.value} 可选状态: {valid_states}）")
+                return {'CANCELLED'}
+            try:
+                set_musicdoll_left_hand_state(
+                    base_position.value, left_hand_state.name, performer)
+                set_musicdoll_right_hand_state(right_hand_value, performer)
+            except Exception as e:
+                self.report({'ERROR'}, f"设置 MusicDoll 状态失败: {str(e)}")
+                return {'CANCELLED'}
+            self.report({'INFO'}, "MusicDoll states have been set")
+            return {'FINISHED'}
+
+        base_state = BaseState(Instruments(int(scene.fret_dance_instruments)))
 
         # 获取右手状态
         right_hand_state = None
         for state in RightHandStates:
-            if state.value == scene.fret_dance_right_hand_states:
+            if state.value == right_hand_value:
                 right_hand_state = state
                 break
 
@@ -294,16 +343,36 @@ class FRET_DANCE_OT_load_state(Operator):
 
     def execute(self, context):
         scene = context.scene
-        base_state = BaseState(Instruments(int(scene.fret_dance_instruments)))
-
         # 获取左手状态
         base_position = BasePositions(scene.fret_dance_base_positions)
         left_hand_state = LeftHandStates(scene.fret_dance_left_hand_states)
+        right_hand_value = scene.fret_dance_right_hand_states
+
+        performer = find_musicdoll_performer()
+        if performer is not None:
+            invalid_states = _MUSICDOLL_INVALID_LEFT_STATES.get(base_position, [])
+            if left_hand_state in invalid_states:
+                valid_states = ', '.join(
+                    s.value for s in LeftHandStates if s not in invalid_states)
+                self.report(
+                    {'WARNING'}, f"左手不存在 {base_position.value} + {left_hand_state.value} 状态，已取消（{base_position.value} 可选状态: {valid_states}）")
+                return {'CANCELLED'}
+            try:
+                load_musicdoll_left_hand_state(
+                    base_position.value, left_hand_state.name, performer)
+                load_musicdoll_right_hand_state(right_hand_value, performer)
+            except Exception as e:
+                self.report({'ERROR'}, f"加载 MusicDoll 状态失败: {str(e)}")
+                return {'CANCELLED'}
+            self.report({'INFO'}, "MusicDoll states have been loaded")
+            return {'FINISHED'}
+
+        base_state = BaseState(Instruments(int(scene.fret_dance_instruments)))
 
         # 获取右手状态
         right_hand_state = None
         for state in RightHandStates:
-            if state.value == scene.fret_dance_right_hand_states:
+            if state.value == right_hand_value:
                 right_hand_state = state
                 break
 
@@ -758,35 +827,37 @@ class FRET_DANCE_PT_main_panel(Panel):
     def draw(self, context):
         layout = self.layout
         scene = context.scene
+        performer = find_musicdoll_performer()
 
-        # 第一大块：INIT
-        box = layout.box()
-        box.label(text="初始化", icon='TOOL_SETTINGS')
-        row = box.row()
-        row.prop(scene, "fret_dance_instruments")
+        # 第一大块：INIT（MusicDoll 角色自带控制器与状态，隐藏初始化面板）
+        if performer is None:
+            box = layout.box()
+            box.label(text="初始化", icon='TOOL_SETTINGS')
+            row = box.row()
+            row.prop(scene, "fret_dance_instruments")
 
-        # 一键初始化
-        one_click_box = box.box()
-        one_click_box.label(text="一键初始化", icon='CHECKMARK')
-        one_click_box.label(text="先创建定位点并移到弦上，再一键初始化", icon='INFO')
-        row = one_click_box.row()
-        row.operator("fret_dance.create_guitar_points")
-        row = one_click_box.row()
-        row.prop(scene, "fret_dance_one_click_record_states")
-        row = one_click_box.row()
-        row.operator("fret_dance.one_click_init")
-        # 绑定到吉他物体：选中吉他后点击，移动吉他时定位点与控制器跟随移动
-        row = box.row(align=True)
-        row.operator("fret_dance.bind_guitar")
-        row.operator("fret_dance.unbind_guitar")
+            # 一键初始化
+            one_click_box = box.box()
+            one_click_box.label(text="一键初始化", icon='CHECKMARK')
+            one_click_box.label(text="先创建定位点并移到弦上，再一键初始化", icon='INFO')
+            row = one_click_box.row()
+            row.operator("fret_dance.create_guitar_points")
+            row = one_click_box.row()
+            row.prop(scene, "fret_dance_one_click_record_states")
+            row = one_click_box.row()
+            row.operator("fret_dance.one_click_init")
+            # 绑定到吉他物体：选中吉他后点击，移动吉他时定位点与控制器跟随移动
+            row = box.row(align=True)
+            row.operator("fret_dance.bind_guitar")
+            row.operator("fret_dance.unbind_guitar")
 
-        row = box.row(align=True)
-        row.operator("fret_dance.check_status")
-        row.operator("fret_dance.setup_objects")
-        row = box.row()
-        row.prop(scene, "fret_dance_arm_ik_chain_length")
-        row = box.row()
-        row.operator("wm.mmd2blender_initialize", text="初始化mmd骨骼")
+            row = box.row(align=True)
+            row.operator("fret_dance.check_status")
+            row.operator("fret_dance.setup_objects")
+            row = box.row()
+            row.prop(scene, "fret_dance_arm_ik_chain_length")
+            row = box.row()
+            row.operator("wm.mmd2blender_initialize", text="初始化mmd骨骼")
 
         # 第二大块：Choose left hand state
         box = layout.box()
@@ -819,7 +890,6 @@ class FRET_DANCE_PT_main_panel(Panel):
         # 动画生成部分
         box = layout.box()
         box.label(text="生成动画", icon='PLAY')
-        performer = find_musicdoll_performer()
         if performer is not None:
             box.label(text=f"MusicDoll 演奏者: {performer['name']}", icon='INFO')
         row = box.row()
@@ -879,12 +949,8 @@ def register():
     bpy.types.Scene.fret_dance_right_hand_states = EnumProperty(
         name="State",
         description="Select right hand state",
-        items=[
-            ('0', "Low", "Low position"),
-            ('end', "End", "End position"),
-            ('3', "High", "High position"),
-        ],
-        default='0'
+        items=_right_hand_state_items,
+        default=0
     )
 
     bpy.types.Scene.fret_dance_animation_file = StringProperty(
