@@ -1,0 +1,191 @@
+"""从 MusicDoll 场景读取演奏者配置，导出 fretDance 管线可读的角色控制器信息 JSON。
+
+MusicDoll 场景把演奏者状态保存在骨架自定义属性 ``fret_dance_controller_data`` 中
+（局部坐标），对象名统一带 ``_{md_name}`` 后缀。本模块把它转换成 fretDance 的
+控制器信息格式：
+
+- 左手：沿用旧格式（位置列表 + ``ROTATIONS.H_rotation_L``），坐标统一换算到
+  ``controller_root_offset`` 的局部空间；
+- 右手：写成 ``musicdoll`` 右手格式（low/end/high 三状态，值为
+  ``{"position": [...], "rotation": [...]}``），位置同样换算到上述空间；
+- ``T_line`` 由 Fret_P0~P2 三个锚点推导（首版只支持电吉他）；
+- ``Fret_P4`` 不参与生成，场景里的物体保持原样不动。
+"""
+import json
+from collections import defaultdict
+
+import bpy  # type: ignore
+from mathutils import Quaternion, Vector  # type: ignore
+
+# 左手需要导出的控制器（MusicDoll 没有 TP_L）
+_LEFT_CONTROLLERS = ("H_L", "HP_L", "T_L", "I_L", "M_L", "R_L", "P_L")
+# 父级直接是 controller_root_offset 的左手控制器，其余挂在 H_L 下
+_LEFT_CHILDREN_OF_ROOT = ("H_L", "HP_L")
+# MusicDoll 状态名 -> (fretDance section, ROTATIONS 里的状态名)
+_LEFT_STATE_SECTIONS = {
+    "NORMAL": ("NORMAL_LEFT_HAND_POSITIONS", "Normal"),
+    "OUTER": ("OUTER_LEFT_HAND_POSITIONS", "Outer"),
+    "INNER": ("INNER_LEFT_HAND_POSITIONS", "Inner"),
+    "BARRE": ("BARRE_LEFT_HAND_POSITIONS", "Barre"),
+}
+_FRET_POSITIONS = ("P0", "P1", "P2", "P3")
+# 右手控制器 -> MusicDoll recorder_name 前缀
+_RIGHT_FINGER_CHARS = {
+    "T_R": "p",
+    "I_R": "i",
+    "M_R": "m",
+    "R_R": "a",
+    "P_R": "ch",
+}
+_RIGHT_STATES = ("low", "end", "high")
+
+
+def _nested_dict():
+    return defaultdict(_nested_dict)
+
+
+def _vec(values):
+    return Vector((float(values[0]), float(values[1]), float(values[2])))
+
+
+def _quat(values):
+    """把 [w, x, y, z] 转成归一化四元数，并统一到 w >= 0 的表示。"""
+    quaternion = Quaternion(
+        (float(values[0]), float(values[1]), float(values[2]), float(values[3]))
+    ).normalized()
+    if quaternion.w < 0:
+        quaternion = Quaternion(
+            (-quaternion.w, -quaternion.x, -quaternion.y, -quaternion.z)
+        )
+    return quaternion
+
+
+def find_musicdoll_performer():
+    """查找场景中的 MusicDoll 吉他演奏者集合，找不到返回 None。"""
+    for collection in bpy.data.collections:
+        if "md_name" not in collection:
+            continue
+        if collection.get("md_instrument") != "fret_dance":
+            continue
+        skeleton_name = collection.get("md_skeleton")
+        skeleton = bpy.data.objects.get(skeleton_name)
+        if skeleton is None or "fret_dance_controller_data" not in skeleton:
+            continue
+        name = collection.get("md_name")
+        instrument_name = collection.get("md_instrument_obj")
+        return {
+            "name": name,
+            "suffix": name,
+            "collection": collection,
+            "skeleton": skeleton,
+            "instrument": bpy.data.objects.get(instrument_name) if instrument_name else None,
+        }
+    return None
+
+
+def export_musicdoll_controller_info(file_name: str, performer=None) -> None:
+    """读取 MusicDoll 演奏者状态，导出带 musicdoll 右手格式的 fretDance 控制器信息 JSON。"""
+    performer = performer or find_musicdoll_performer()
+    if performer is None:
+        raise RuntimeError(
+            "当前场景中没有找到 MusicDoll 的 fret_dance 演奏者"
+            "（需要带 md_name/md_instrument/md_skeleton 的集合，以及骨架上的 fret_dance_controller_data）"
+        )
+
+    suffix = performer["suffix"]
+    skeleton = performer["skeleton"]
+    raw_data = skeleton.get("fret_dance_controller_data")
+    if not raw_data:
+        raise RuntimeError(f"骨架 {skeleton.name} 上没有 fret_dance_controller_data")
+    state_data = json.loads(raw_data)
+
+    bpy.context.view_layer.update()
+
+    root_offset_name = f"controller_root_offset_{suffix}" if suffix else "controller_root_offset"
+    root_offset = bpy.data.objects.get(root_offset_name)
+    root_offset_inverse = root_offset.matrix_world.inverted() if root_offset else None
+
+    result = _nested_dict()
+
+    # ── 左手：旧格式（位置列表 + ROTATIONS.H_rotation_L） ──
+    left_hand = state_data.get("left_hand", {})
+    for position_name in _FRET_POSITIONS:
+        position_data = left_hand.get(position_name, {})
+        for state_key, (section, rotation_state) in _LEFT_STATE_SECTIONS.items():
+            node = position_data.get(state_key)
+            if not node or "H_L" not in node:
+                continue
+            hand_local = _vec(node["H_L"].get("location", (0.0, 0.0, 0.0)))
+            hand_rotation = _quat(node["H_L"].get("rotation", (1.0, 0.0, 0.0, 0.0)))
+            for controller in _LEFT_CONTROLLERS:
+                if controller not in node:
+                    continue
+                local_location = _vec(
+                    node[controller].get("location", (0.0, 0.0, 0.0)))
+                if controller in _LEFT_CHILDREN_OF_ROOT:
+                    position = local_location
+                else:
+                    position = hand_local + hand_rotation @ local_location
+                result[section][position_name][controller] = list(position)
+            result["ROTATIONS"]["H_rotation_L"][rotation_state][position_name] = list(
+                hand_rotation)
+
+    # ── 指板锚点：P0~P3 与 fretDance 语义相同（按弦点），P4 忽略 ──
+    for position_name in _FRET_POSITIONS:
+        object_name = f"Fret_{position_name}_{suffix}" if suffix else f"Fret_{position_name}"
+        marker = bpy.data.objects.get(object_name)
+        if marker is None:
+            raise RuntimeError(f"MusicDoll 场景缺少指板锚点物体: {object_name}")
+        world_position = marker.matrix_world.translation.copy()
+        if root_offset_inverse is not None:
+            world_position = root_offset_inverse @ world_position
+        result["LEFT_FINGER_POSITIONS"][position_name] = list(world_position)
+
+    # ── 右手：musicdoll 格式（low/end/high，值为 {position, rotation}） ──
+    right_hand = state_data.get("right_hand", {})
+    for state_value in _RIGHT_STATES:
+        node = right_hand.get(state_value)
+        if not node or "H_R" not in node:
+            continue
+        hand_location = _vec(node["H_R"].get("location", (0.0, 0.0, 0.0)))
+        hand_rotation = _quat(node["H_R"].get("rotation", (1.0, 0.0, 0.0, 0.0)))
+        result["RIGHT_HAND_POSITIONS"][f"Normal_P{state_value}_H_R"] = {
+            "position": list(hand_location),
+            "rotation": list(hand_rotation),
+        }
+        # 电吉他右手食指挂在 T_R 下，其余手指挂在 H_R 下
+        thumb_location = _vec(node["T_R"].get("location", (0.0, 0.0, 0.0))) \
+            if "T_R" in node else Vector((0.0, 0.0, 0.0))
+        thumb_rotation = _quat(node["T_R"].get("rotation", (1.0, 0.0, 0.0, 0.0))) \
+            if "T_R" in node else Quaternion((1.0, 0.0, 0.0, 0.0))
+        for controller, finger_char in _RIGHT_FINGER_CHARS.items():
+            if controller not in node:
+                continue
+            local_location = _vec(
+                node[controller].get("location", (0.0, 0.0, 0.0)))
+            local_rotation = _quat(
+                node[controller].get("rotation", (1.0, 0.0, 0.0, 0.0)))
+            if controller == "I_R":
+                position = hand_location + hand_rotation @ (
+                    thumb_location + thumb_rotation @ local_location)
+                rotation = hand_rotation @ thumb_rotation @ local_rotation
+            else:
+                position = hand_location + hand_rotation @ local_location
+                rotation = hand_rotation @ local_rotation
+            result["RIGHT_HAND_POSITIONS"][f"{finger_char}{state_value}"] = {
+                "position": list(position),
+                "rotation": list(rotation),
+            }
+
+    # ── T_line：电吉他拨弦方向，由弦面横向与品丝方向合成 ──
+    p0 = _vec(result["LEFT_FINGER_POSITIONS"]["P0"])
+    p1 = _vec(result["LEFT_FINGER_POSITIONS"]["P1"])
+    p2 = _vec(result["LEFT_FINGER_POSITIONS"]["P2"])
+    across_strings = (p0 - p1).normalized()
+    along_frets = (p2 - p0).normalized()
+    t_line = (across_strings * 0.85 + along_frets * 0.5).normalized()
+    result["RIGHT_HAND_LINES"]["T_line"]["vector"] = list(t_line)
+
+    with open(file_name, "w", encoding="utf-8") as f:
+        json.dump(result, f, default=list, indent=4)
+    print(f"MusicDoll 控制器信息已导出到 {file_name}")

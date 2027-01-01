@@ -374,6 +374,8 @@ def animatedLeftHand(avatar_data: object, item: Any, normal: np.ndarray, max_str
     use_barre = item.get("use_barre", False) and not disable_barre
 
     fingerInfos = {}
+    # musicdoll 角色没有 TP_L 控制器，缺少该数据时跳过
+    has_tp_l = "TP_L" in avatar_data.get("NORMAL_LEFT_HAND_POSITIONS", {}).get("P0", {})
     barre_finger_string_index = 0
     index_finger_string_number = 0
 
@@ -496,14 +498,15 @@ def animatedLeftHand(avatar_data: object, item: Any, normal: np.ndarray, max_str
             stringIndex=barre_finger_string_index,
             max_string_index=max_string_index
         )
-        thumb_IK_pivot_position = twiceLerpBarreHand(
-            avatar_data=avatar_data,
-            value="TP_L",
-            valueType="position",
-            fret=hand_fret,
-            stringIndex=barre_finger_string_index,
-            max_string_index=max_string_index
-        )
+        if has_tp_l:
+            thumb_IK_pivot_position = twiceLerpBarreHand(
+                avatar_data=avatar_data,
+                value="TP_L",
+                valueType="position",
+                fret=hand_fret,
+                stringIndex=barre_finger_string_index,
+                max_string_index=max_string_index
+            )
     else:
         hand_IK_pivot_position = twiceLerp(
             avatar_data=avatar_data,
@@ -532,20 +535,22 @@ def animatedLeftHand(avatar_data: object, item: Any, normal: np.ndarray, max_str
             stringIndex=index_finger_string_number,
             max_string_index=max_string_index
         )
-        thumb_IK_pivot_position = twiceLerp(
-            avatar_data=avatar_data,
-            hand_state=hand_state,
-            value="TP_L",
-            valueType="position",
-            fret=hand_fret,
-            stringIndex=index_finger_string_number,
-            max_string_index=max_string_index
-        )
+        if has_tp_l:
+            thumb_IK_pivot_position = twiceLerp(
+                avatar_data=avatar_data,
+                hand_state=hand_state,
+                value="TP_L",
+                valueType="position",
+                fret=hand_fret,
+                stringIndex=index_finger_string_number,
+                max_string_index=max_string_index
+            )
 
     fingerInfos["HP_L"] = hand_IK_pivot_position.tolist()
     fingerInfos["H_rotation_L"] = hand_rotation_l.tolist()
     fingerInfos["T_L"] = thumb_position.tolist()
-    fingerInfos["TP_L"] = thumb_IK_pivot_position.tolist()
+    if has_tp_l:
+        fingerInfos["TP_L"] = thumb_IK_pivot_position.tolist()
 
     return fingerInfos
 

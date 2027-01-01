@@ -11,6 +11,11 @@ from .make_animation import clear_all_keyframe, clear_string_animation, animate_
 from .base_states import (BaseState, Instruments, BasePositions, LeftHandStates,
                           RightHandStates, bind_guitar_objects)
 from .mmd2blender import mmd2blender
+from .musicdoll_import import (
+    export_musicdoll_controller_info, find_musicdoll_performer)
+from .musicdoll_animation import (
+    animate_hand_musicdoll, animate_string_musicdoll,
+    clear_hand_keyframes_musicdoll, clear_string_animation_musicdoll)
 from .one_click_init import create_guitar_points, one_click_initialize, get_string_count
 
 bl_info = {
@@ -39,6 +44,18 @@ def _format_stats_warning(stats):
         detail = '；'.join(f"{name}: {error}" for name, error in list(failed.items())[:3])
         parts.append(f"{len(failed)}个控制器写入失败({detail})")
     return "；".join(parts) if parts else None
+
+
+def _resolve_animation_path(config_path, file_path):
+    """配置文件里的路径不存在时，按相对配置文件所在目录再解析一次。"""
+    if not file_path or os.path.exists(file_path):
+        return file_path
+    if not os.path.isabs(file_path):
+        candidate = os.path.normpath(
+            os.path.join(os.path.dirname(config_path), file_path))
+        if os.path.exists(candidate):
+            return candidate
+    return file_path
 
 
 class FRET_DANCE_OT_setup_objects(Operator):
@@ -333,10 +350,17 @@ class FRET_DANCE_OT_export_info(Operator, ExportHelper):
     }
 
     def execute(self, context):
-        scene = context.scene
-        base_state = BaseState(Instruments(int(scene.fret_dance_instruments)))
-
         try:
+            # 当前场景是 MusicDoll 配置的演奏者时，直接从 MusicDoll 状态导出
+            performer = find_musicdoll_performer()
+            if performer is not None:
+                export_musicdoll_controller_info(self.filepath, performer)
+                self.report(
+                    {'INFO'}, f"MusicDoll 角色信息已按 musicdoll 右手格式导出到 {self.filepath}")
+                return {'FINISHED'}
+
+            scene = context.scene
+            base_state = BaseState(Instruments(int(scene.fret_dance_instruments)))
             # 导出控制器信息
             base_state.export_controller_info(self.filepath)
         except Exception as e:
@@ -430,7 +454,7 @@ class FRET_DANCE_OT_select_animation_file(Operator, ImportHelper):
             # 检查文件路径是否存在
             missing_files = []
             for key in required_keys:
-                file_path = data[key]
+                file_path = _resolve_animation_path(self.filepath, data[key])
                 if not os.path.exists(file_path):
                     missing_files.append(file_path)
 
@@ -472,17 +496,24 @@ class FRET_DANCE_OT_generate_left_hand_animation(Operator):
             with open(config_path, 'r', encoding='utf-8') as f:
                 config = json.load(f)
 
-            left_file = config.get('left_hand_animation_file')
+            left_file = _resolve_animation_path(
+                config_path, config.get('left_hand_animation_file'))
             if not left_file or not os.path.exists(left_file):
                 self.report(
                     {'WARNING'}, "Left hand animation file not found or specified")
                 return {'CANCELLED'}
 
-            # 清除左手现有关键帧
-            clear_all_keyframe("Left_Hand_Controllers")
+            performer = find_musicdoll_performer()
+            if performer is not None:
+                # MusicDoll 场景：清关键帧保留驱动器，按局部坐标写入
+                clear_hand_keyframes_musicdoll("Left_Hand_Controllers", performer)
+                stats = animate_hand_musicdoll(left_file, performer)
+            else:
+                # 清除左手现有关键帧
+                clear_all_keyframe("Left_Hand_Controllers")
 
-            # 应用左手动画数据
-            stats = animate_hand(left_file)
+                # 应用左手动画数据
+                stats = animate_hand(left_file)
             warning = _format_stats_warning(stats)
             if warning:
                 self.report(
@@ -519,17 +550,24 @@ class FRET_DANCE_OT_generate_right_hand_animation(Operator):
             with open(config_path, 'r', encoding='utf-8') as f:
                 config = json.load(f)
 
-            right_file = config.get('right_hand_animation_file')
+            right_file = _resolve_animation_path(
+                config_path, config.get('right_hand_animation_file'))
             if not right_file or not os.path.exists(right_file):
                 self.report(
                     {'WARNING'}, "Right hand animation file not found or specified")
                 return {'CANCELLED'}
 
-            # 清除右手现有关键帧
-            clear_all_keyframe("Right_Hand_Controllers")
+            performer = find_musicdoll_performer()
+            if performer is not None:
+                # MusicDoll 场景：清关键帧保留驱动器，按局部坐标写入
+                clear_hand_keyframes_musicdoll("Right_Hand_Controllers", performer)
+                stats = animate_hand_musicdoll(right_file, performer)
+            else:
+                # 清除右手现有关键帧
+                clear_all_keyframe("Right_Hand_Controllers")
 
-            # 应用右手动画数据
-            stats = animate_hand(right_file)
+                # 应用右手动画数据
+                stats = animate_hand(right_file)
             warning = _format_stats_warning(stats)
             if warning:
                 self.report(
@@ -566,16 +604,23 @@ class FRET_DANCE_OT_generate_string_animation(Operator):
             with open(config_path, 'r', encoding='utf-8') as f:
                 config = json.load(f)
 
-            string_file = config.get('guitar_string_recorder_file')
+            string_file = _resolve_animation_path(
+                config_path, config.get('guitar_string_recorder_file'))
             if not string_file or not os.path.exists(string_file):
                 self.report(
                     {'WARNING'}, "String animation file not found or specified")
                 return {'CANCELLED'}
 
-            clear_string_animation()
+            performer = find_musicdoll_performer()
+            if performer is not None:
+                # MusicDoll 场景：写到演奏者登记的乐器，兼容 up/down 形态键
+                clear_string_animation_musicdoll(performer)
+                stats = animate_string_musicdoll(string_file, performer)
+            else:
+                clear_string_animation()
 
-            # 应用弦动画数据
-            stats = animate_string(string_file)
+                # 应用弦动画数据
+                stats = animate_string(string_file)
             warning = _format_stats_warning(stats)
             if warning:
                 self.report(
@@ -615,9 +660,12 @@ class FRET_DANCE_OT_generate_all_animation(Operator):
                 {'ERROR'}, f"Failed to read animation config: {str(e)}")
             return {'CANCELLED'}
 
-        left_file = config.get('left_hand_animation_file')
-        right_file = config.get('right_hand_animation_file')
-        string_file = config.get('guitar_string_recorder_file')
+        left_file = _resolve_animation_path(
+            config_path, config.get('left_hand_animation_file'))
+        right_file = _resolve_animation_path(
+            config_path, config.get('right_hand_animation_file'))
+        string_file = _resolve_animation_path(
+            config_path, config.get('guitar_string_recorder_file'))
         has_left = bool(left_file) and os.path.exists(left_file)
         has_right = bool(right_file) and os.path.exists(right_file)
         has_string = bool(string_file) and os.path.exists(string_file)
@@ -626,14 +674,19 @@ class FRET_DANCE_OT_generate_all_animation(Operator):
             self.report({'ERROR'}, "No animation files found or specified")
             return {'CANCELLED'}
 
+        performer = find_musicdoll_performer()
         success_count = 0
         warnings_parts = []
 
         # 先确认文件存在再清除对应关键帧，各项动画互不阻塞
         if has_left:
             try:
-                clear_all_keyframe("Left_Hand_Controllers")
-                stats = animate_hand(left_file)
+                if performer is not None:
+                    clear_hand_keyframes_musicdoll("Left_Hand_Controllers", performer)
+                    stats = animate_hand_musicdoll(left_file, performer)
+                else:
+                    clear_all_keyframe("Left_Hand_Controllers")
+                    stats = animate_hand(left_file)
                 success_count += 1
                 warning = _format_stats_warning(stats)
                 if warning:
@@ -646,8 +699,12 @@ class FRET_DANCE_OT_generate_all_animation(Operator):
 
         if has_right:
             try:
-                clear_all_keyframe("Right_Hand_Controllers")
-                stats = animate_hand(right_file)
+                if performer is not None:
+                    clear_hand_keyframes_musicdoll("Right_Hand_Controllers", performer)
+                    stats = animate_hand_musicdoll(right_file, performer)
+                else:
+                    clear_all_keyframe("Right_Hand_Controllers")
+                    stats = animate_hand(right_file)
                 success_count += 1
                 warning = _format_stats_warning(stats)
                 if warning:
@@ -660,8 +717,12 @@ class FRET_DANCE_OT_generate_all_animation(Operator):
 
         if has_string:
             try:
-                clear_string_animation()
-                stats = animate_string(string_file)
+                if performer is not None:
+                    clear_string_animation_musicdoll(performer)
+                    stats = animate_string_musicdoll(string_file, performer)
+                else:
+                    clear_string_animation()
+                    stats = animate_string(string_file)
                 success_count += 1
                 warning = _format_stats_warning(stats)
                 if warning:
@@ -758,6 +819,9 @@ class FRET_DANCE_PT_main_panel(Panel):
         # 动画生成部分
         box = layout.box()
         box.label(text="生成动画", icon='PLAY')
+        performer = find_musicdoll_performer()
+        if performer is not None:
+            box.label(text=f"MusicDoll 演奏者: {performer['name']}", icon='INFO')
         row = box.row()
         row.prop(scene, "fret_dance_animation_file", text="")
         row = box.row()

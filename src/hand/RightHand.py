@@ -815,6 +815,8 @@ def calculateRightHandFingers(avatar_data: dict, rightFingerPositions: List[int]
         # 旧格式（如asuka、Chihiro、mio_B），带有方向球和弦直线数据
         finger_method = old_finger_position_method
         hand_position_reversed = False
+    elif right_hand_format == "musicdoll":
+        raise NotImplementedError("musicdoll 右手数据格式首版仅支持电吉他（_E）角色")
     else:
         # 2024年的早期格式（如rem），直接记录了每根弦上的手指位置
         finger_method = legacy_2024_finger_position_method
@@ -880,10 +882,61 @@ def calculateRightHandFingers(avatar_data: dict, rightFingerPositions: List[int]
     return result
 
 
+def _musicdoll_pose(avatar_data: dict, recorder_name: str):
+    """读取 musicdoll 右手格式里的一个状态条目，返回 (位置, 四元数)。"""
+    entry = avatar_data['RIGHT_HAND_POSITIONS'][recorder_name]
+    return array(entry['position']), rotation_to_quaternion(entry['rotation'])
+
+
+def _calculateMusicdollRightPick(data: dict, stringIndex: int, isArpeggio: bool, should_stay_at_lower_position: bool, guitar_max_string_index: int = 5) -> Dict:
+    """musicdoll 右手格式（首版仅电吉他）的拨片定位。
+
+    数据来自 MusicDoll 的 low/end/high 三状态：Normal_Plow/Phigh/Pend_H_R 是手掌位置与旋转，
+    plow/phigh/pend 是拇指（拨片）位置；T_line 由场景 Fret 锚点推导。
+    """
+    if isArpeggio and should_stay_at_lower_position:
+        T_R, _ = _musicdoll_pose(data, 'pend')
+        H_R, H_rotation_R = _musicdoll_pose(data, 'Normal_Pend_H_R')
+        return {
+            'T_R': T_R.tolist(),
+            'H_R': H_R.tolist(),
+            'H_rotation_R': H_rotation_R.tolist(),
+        }
+
+    tr_high, _ = _musicdoll_pose(data, 'phigh')
+    tr_low, _ = _musicdoll_pose(data, 'plow')
+    h_r_high, h_rot_high = _musicdoll_pose(data, 'Normal_Phigh_H_R')
+    h_r_low, h_rot_low = _musicdoll_pose(data, 'Normal_Plow_H_R')
+
+    tr_diff = linalg.norm(tr_high - tr_low)
+    fingerMoveDistanceWhilePlay = tr_diff / 20
+    move = array(data['RIGHT_HAND_LINES']['T_line']['vector'])
+
+    # 后缀 high/low 分别表示高音/低音弦手位，与 stringIndex 顺序相反
+    thumb_weight = 1 - (stringIndex / (guitar_max_string_index + 1))
+    T_R = tr_high * thumb_weight + tr_low * (1 - thumb_weight)
+    H_R = h_r_high * thumb_weight + h_r_low * (1 - thumb_weight)
+    H_rotation_R = interpolate_rotation(h_rot_low, h_rot_high, thumb_weight)
+
+    # 如果当前pick位置在当前弦的位置之下，那么就是在低位置，否则就是在高位置
+    multiplier = 1 if should_stay_at_lower_position else -1
+    T_R = T_R + move * fingerMoveDistanceWhilePlay * multiplier
+
+    return {
+        'T_R': T_R.tolist(),
+        'H_R': H_R.tolist(),
+        'H_rotation_R': H_rotation_R.tolist(),
+    }
+
+
 def calculateRightPick(avatar: str, stringIndex: int, isArpeggio: bool, should_stay_at_lower_position: bool, guitar_max_string_index: int = 5) -> Dict:
     data = load_avatar_data(avatar)
 
     result = {}
+
+    if get_right_hand_format(data) == "musicdoll":
+        return _calculateMusicdollRightPick(
+            data, stringIndex, isArpeggio, should_stay_at_lower_position, guitar_max_string_index)
 
     if get_right_hand_format(data) != "new":
         # 旧格式的电吉他角色（如Furina_E、miku_E）只记录了每根弦上p指的位置，

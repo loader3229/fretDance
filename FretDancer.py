@@ -29,7 +29,8 @@ from src.hand.LeftFinger import LeftFinger, get_string_indices
 from src.hand.LeftHand import LeftHand
 from src.hand.RightHand import RightHand, generatePossibleRightHands
 from src.midi.midiToNote import calculate_frame, export_midi_info, get_tempo_changes, midiToGuitarNotes, processedNotes
-from src.utils.avatar_adapter import load_avatar_data
+from src.utils.avatar_adapter import get_right_hand_format, load_avatar_data
+from src.utils.musicdoll_convert import convert_animation_to_musicdoll
 from src.utils.paths import (
     MIDI_DIR,
     OUTPUT_ANIMATION_CONFIG_DIR,
@@ -540,6 +541,20 @@ def run_generation_pipeline(
     with open(animation_config_file, "w", encoding="utf-8") as f:
         json.dump(animation_config, f, indent=4)
 
+    # musicdoll 右手格式的角色：额外转换一份 MusicDoll 插件可直接播放的动画数据
+    musicdoll_outputs = {}
+    if get_right_hand_format(load_avatar_data(avatar)) == "musicdoll":
+        print("检测到 musicdoll 右手格式，正在转换 MusicDoll 动画数据...")
+        musicdoll_outputs = convert_animation_to_musicdoll(
+            str(left_hand_animation_file),
+            str(right_hand_animation_file),
+            str(guitar_string_recorder_file),
+            str(animation_config_file),
+        )
+        # 现在由插件直接读旧配置并自动转换，不再生成 *_animation_config_musicdoll.json
+        # print(f"MusicDoll 动画配置已生成: {musicdoll_outputs['musicdoll_animation_config_file']}")
+        print(f"MusicDoll 动画数据已生成: {musicdoll_outputs['musicdoll_left_hand_animation_file']} 等")
+
     return {
         "notes_map_file": notes_map_file,
         "messages_file": messages_file,
@@ -549,6 +564,7 @@ def run_generation_pipeline(
         "right_hand_animation_file": right_hand_animation_file,
         "guitar_string_recorder_file": guitar_string_recorder_file,
         "animation_config_file": animation_config_file,
+        **musicdoll_outputs,
     }
 
 

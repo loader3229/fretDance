@@ -119,14 +119,15 @@ def _normalize_right_hand_lines(data: Dict[str, Any]) -> None:
 
 def _normalize_rotations(data: Dict[str, Any]) -> None:
     rotations = data.setdefault("ROTATIONS", {})
-    right_rotation = rotations.setdefault("H_rotation_R", {})
-    normal = right_rotation.setdefault("Normal", {})
+    if data.get("_right_hand_format") != "musicdoll":
+        right_rotation = rotations.setdefault("H_rotation_R", {})
+        normal = right_rotation.setdefault("Normal", {})
 
-    # The animation code reads P0 / P3 / Pend; older files may only have P0.
-    if "P0" not in normal:
-        warnings.warn("right-hand rotation has no P0 pose", stacklevel=3)
-    normal.setdefault("P3", normal.get("P0"))
-    normal.setdefault("Pend", normal.get("P3", normal.get("P0")))
+        # The animation code reads P0 / P3 / Pend; older files may only have P0.
+        if "P0" not in normal:
+            warnings.warn("right-hand rotation has no P0 pose", stacklevel=3)
+        normal.setdefault("P3", normal.get("P0"))
+        normal.setdefault("Pend", normal.get("P3", normal.get("P0")))
 
     # 旧角色数据里的旋转是 Blender 的 XYZ 欧拉角（3 个元素），统一转为四元数 [w, x, y, z]，
     # 使下游所有旋转插值都使用四元数 slerp
@@ -144,6 +145,9 @@ def _normalize_rotations(data: Dict[str, Any]) -> None:
 def _detect_right_hand_format(data: Dict[str, Any]) -> str:
     """根据原始数据键名判断右手数据布局。"""
     rhp = data.get("RIGHT_HAND_POSITIONS") or {}
+    # MusicDoll 格式使用 low/end/high 状态名，值带 position/rotation
+    if "Normal_Plow_H_R" in rhp or "Normal_Phigh_H_R" in rhp:
+        return "musicdoll"
     if "Normal_P0_H_R" in rhp:
         return "new"
     lines = data.get("RIGHT_HAND_LINES") or {}
@@ -204,14 +208,20 @@ def load_avatar_data(avatar: str) -> Dict[str, Any]:
 
     # 必须在规范化之前记录原始布局，否则补全的 Normal_* 键会掩盖旧格式
     rhp = data.get("RIGHT_HAND_POSITIONS") or {}
-    data["_right_hand_format"] = _detect_right_hand_format(data)
+    right_hand_format = _detect_right_hand_format(data)
+    data["_right_hand_format"] = right_hand_format
     data["_is_legacy_avatar"] = (
-        "Normal_P0_H_R" not in rhp and "Normal_P3_H_R" not in rhp
+        right_hand_format not in ("new", "musicdoll")
+        and "Normal_P0_H_R" not in rhp and "Normal_P3_H_R" not in rhp
     )
 
-    _normalize_right_hand_positions(data)
-    _normalize_right_hand_lines(data)
-    _normalize_rotations(data)
+    if right_hand_format == "musicdoll":
+        # musicdoll 右手数据自带 position/rotation 字典，不需要旧键名补全
+        _normalize_rotations(data)
+    else:
+        _normalize_right_hand_positions(data)
+        _normalize_right_hand_lines(data)
+        _normalize_rotations(data)
 
     _CACHE[avatar] = data
     return data
