@@ -1,10 +1,25 @@
 import bpy  # type: ignore
 import json
+import math
 import re
 import mathutils
 
 # 弦动画形态键命名：s{弦序号}fret{品数}，品数不限（不要求必须有 fret20）
 STRING_SHAPE_KEY_PATTERN = re.compile(r'^s(\d+)fret\d+$')
+
+
+def set_scene_frame(frame_value: float) -> None:
+    """把场景时间设为浮点帧（整数帧 + 亚帧），供写入关键帧前的依赖求值使用"""
+    base_frame = math.floor(frame_value)
+    bpy.context.scene.frame_set(base_frame, subframe=frame_value - base_frame)
+
+
+def _keyframe_insert(owner, data_path: str, frame=None) -> None:
+    """按指定浮点帧写入关键帧；frame 为 None 时落在当前场景帧"""
+    if frame is None:
+        owner.keyframe_insert(data_path=data_path)
+    else:
+        owner.keyframe_insert(data_path=data_path, frame=frame)
 
 
 def collect_collection_objects(col, exclude_names, object_names):
@@ -177,17 +192,18 @@ def animate_hand(animation_file: str):
     written_values = 0
     last_frame = None
 
-    # 将所有的帧存储在一个列表中
-    frames = [int(hand["frame"]) for hand in handDicts]
+    # 将所有的帧存储在一个列表中（保留小数帧，避免截断到整数帧后同帧关键帧互相覆盖）
+    frames = [float(hand["frame"]) for hand in handDicts]
 
     for i in range(len(frames)):
         frame = frames[i]
         fingerInfos = handDicts[i]["fingerInfos"]
 
-        # 将blender时间帧设置到frame
-        bpy.context.scene.frame_set(frame)
+        # 将blender时间帧设置到frame（整数帧 + 亚帧）
+        set_scene_frame(frame)
         total_values += len(fingerInfos)
-        frame_written = insert_values(fingerInfos, missing_objects, failed_objects)
+        frame_written = insert_values(
+            fingerInfos, missing_objects, failed_objects, frame)
         written_values += frame_written
         if frame_written > 0 and (last_frame is None or frame > last_frame):
             last_frame = frame
@@ -214,10 +230,11 @@ def animate_hand(animation_file: str):
     }
 
 
-def insert_values(fingerInfos, missing_objects=None, failed_objects=None):
+def insert_values(fingerInfos, missing_objects=None, failed_objects=None, frame=None):
     """
     设置每个controller的值
 
+    frame 为写入关键帧的浮点帧（None 时落在当前场景帧）；
     返回成功写入的控制器数量；找不到物体或写入失败会记录到
     missing_objects / failed_objects 中，未传入时打印警告，不再静默忽略
     """
@@ -243,7 +260,7 @@ def insert_values(fingerInfos, missing_objects=None, failed_objects=None):
                 # 旋转数据是 H_rotation_L/R 相对父级（H_L/H_R）的局部旋转，直接写局部四元数
                 obj.rotation_mode = 'QUATERNION'
                 obj.rotation_quaternion = rotation
-                obj.keyframe_insert(data_path="rotation_quaternion")
+                _keyframe_insert(obj, "rotation_quaternion", frame)
             else:
                 # 动画数据的位置统一为世界坐标，需按父级换算后写入 controller 的局部 location
                 # （控制器/记录器可能挂在旋转/缩放的吉他物体或骨骼下）
@@ -251,7 +268,7 @@ def insert_values(fingerInfos, missing_objects=None, failed_objects=None):
                 matrix_world = obj.matrix_world.copy()
                 matrix_world.translation = value
                 obj.matrix_world = matrix_world
-                obj.keyframe_insert(data_path="location")
+                _keyframe_insert(obj, "location", frame)
             written += 1
         except Exception as e:
             if failed_objects is not None:
@@ -322,13 +339,13 @@ def animate_string(string_recorder: str):
         if i % 100 == 0:  # 每隔100步打印一次进度
             print(f"processing step {i}/{steps}")
 
-        frame = int(item["frame"])
+        frame = float(item["frame"])
         stringIndex = item["stringIndex"]
         fret = item["fret"]
         influence = item["influence"]
 
-        # 设置时间
-        bpy.context.scene.frame_set(frame)
+        # 设置时间（整数帧 + 亚帧）
+        set_scene_frame(frame)
 
         if model_type == "separate":
             # 分离式模型处理
@@ -347,7 +364,7 @@ def animate_string(string_recorder: str):
             # 新增功能：检查并设置自定义属性"is_vib"
             if "is_vib" in current_string:
                 current_string["is_vib"] = influence
-                current_string.keyframe_insert(data_path='["is_vib"]')
+                _keyframe_insert(current_string, '["is_vib"]', frame)
 
             current_shape_key = current_string.data.shape_keys.key_blocks.get(
                 shape_key_name, None) if current_string.data.shape_keys else None
@@ -363,7 +380,7 @@ def animate_string(string_recorder: str):
 
             # 设置形状关键帧
             current_shape_key.value = influence
-            current_shape_key.keyframe_insert(data_path="value")
+            _keyframe_insert(current_shape_key, "value", frame)
             written_values += 1
             if last_frame is None or frame > last_frame:
                 last_frame = frame

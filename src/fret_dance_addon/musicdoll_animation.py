@@ -236,7 +236,8 @@ def animate_hand_musicdoll(animation_file: str, performer=None):
     total_values = 0
 
     for frame_data in frames:
-        frame = int(frame_data["frame"])
+        # 保留小数帧，避免截断到整数帧后不同帧落在同一个 x 上
+        frame = float(frame_data["frame"])
         finger_infos = frame_data.get("fingerInfos") or {}
         for short_name, value in finger_infos.items():
             total_values += 1
@@ -405,7 +406,8 @@ def animate_string_musicdoll(string_recorder: str, performer=None):
             continue
         total_values += 1
         try:
-            frame_number = int(frame)
+            # 保留小数帧，避免截断到整数帧后不同帧落在同一个 x 上
+            frame_number = float(frame)
             string_index = int(record.get("stringIndex", 0))
             fret = int(record.get("fret", 0))
             influence = float(record.get("influence", 0.0))
