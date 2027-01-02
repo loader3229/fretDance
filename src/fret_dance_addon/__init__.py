@@ -1,4 +1,5 @@
 # g:\fretDance\src\blender\__init__.py
+import math
 import os
 import json
 import bpy  # type: ignore
@@ -13,7 +14,7 @@ from .base_states import (BaseState, Instruments, BasePositions, LeftHandStates,
 from .mmd2blender import mmd2blender
 from .musicdoll_import import (
     export_musicdoll_controller_info, find_musicdoll_performer,
-    is_musicdoll_electric_guitar)
+    import_musicdoll_controller_info, is_musicdoll_electric_guitar)
 from .musicdoll_animation import (
     animate_hand_musicdoll, animate_string_musicdoll,
     clear_hand_keyframes_musicdoll, clear_string_animation_musicdoll)
@@ -48,6 +49,18 @@ def _format_stats_warning(stats):
         detail = '；'.join(f"{name}: {error}" for name, error in list(failed.items())[:3])
         parts.append(f"{len(failed)}个控制器写入失败({detail})")
     return "；".join(parts) if parts else None
+
+
+def _extend_scene_frame_end(scene, stats):
+    """按实际写入的最大帧扩展场景 frame_end（只扩展不缩短）"""
+    if not isinstance(stats, dict):
+        return
+    last_frame = stats.get('last_frame')
+    if last_frame is None:
+        return
+    required_end = int(math.ceil(float(last_frame)))
+    if required_end > scene.frame_end:
+        scene.frame_end = required_end
 
 
 def _resolve_animation_path(config_path, file_path):
@@ -459,6 +472,26 @@ class FRET_DANCE_OT_import_info(Operator, ImportHelper):
 
     def execute(self, context):
         scene = context.scene
+        # 当前场景是 MusicDoll 配置的演奏者时，写回骨架的 fret_dance_controller_data
+        performer = find_musicdoll_performer()
+        if performer is not None:
+            try:
+                result = import_musicdoll_controller_info(self.filepath, performer)
+            except Exception as e:
+                self.report({'ERROR'}, f"导入 MusicDoll 角色信息失败: {str(e)}")
+                return {'CANCELLED'}
+            warnings = result.get('warnings') or []
+            skeleton_name = performer['skeleton'].name
+            if warnings:
+                preview = '；'.join(warnings[:3])
+                suffix = f' 等{len(warnings)}项' if len(warnings) > 3 else ''
+                self.report(
+                    {'WARNING'}, f"MusicDoll 角色信息已写回骨架 {skeleton_name}，但部分数据被跳过: {preview}{suffix}")
+            else:
+                self.report(
+                    {'INFO'}, f"MusicDoll 角色信息已写回骨架 {skeleton_name}（左手 {result['left']} 组、右手 {result['right']} 个状态）")
+            return {'FINISHED'}
+
         base_state = BaseState(Instruments(int(scene.fret_dance_instruments)))
 
         try:
@@ -583,6 +616,7 @@ class FRET_DANCE_OT_generate_left_hand_animation(Operator):
 
                 # 应用左手动画数据
                 stats = animate_hand(left_file)
+            _extend_scene_frame_end(scene, stats)
             warning = _format_stats_warning(stats)
             if warning:
                 self.report(
@@ -637,6 +671,7 @@ class FRET_DANCE_OT_generate_right_hand_animation(Operator):
 
                 # 应用右手动画数据
                 stats = animate_hand(right_file)
+            _extend_scene_frame_end(scene, stats)
             warning = _format_stats_warning(stats)
             if warning:
                 self.report(
@@ -690,6 +725,7 @@ class FRET_DANCE_OT_generate_string_animation(Operator):
 
                 # 应用弦动画数据
                 stats = animate_string(string_file)
+            _extend_scene_frame_end(scene, stats)
             warning = _format_stats_warning(stats)
             if warning:
                 self.report(
@@ -756,6 +792,7 @@ class FRET_DANCE_OT_generate_all_animation(Operator):
                 else:
                     clear_all_keyframe("Left_Hand_Controllers")
                     stats = animate_hand(left_file)
+                _extend_scene_frame_end(scene, stats)
                 success_count += 1
                 warning = _format_stats_warning(stats)
                 if warning:
@@ -774,6 +811,7 @@ class FRET_DANCE_OT_generate_all_animation(Operator):
                 else:
                     clear_all_keyframe("Right_Hand_Controllers")
                     stats = animate_hand(right_file)
+                _extend_scene_frame_end(scene, stats)
                 success_count += 1
                 warning = _format_stats_warning(stats)
                 if warning:
@@ -792,6 +830,7 @@ class FRET_DANCE_OT_generate_all_animation(Operator):
                 else:
                     clear_string_animation()
                     stats = animate_string(string_file)
+                _extend_scene_frame_end(scene, stats)
                 success_count += 1
                 warning = _format_stats_warning(stats)
                 if warning:

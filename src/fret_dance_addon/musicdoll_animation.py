@@ -10,18 +10,11 @@ import json
 import bpy  # type: ignore
 import mathutils  # type: ignore
 
-from .musicdoll_import import find_musicdoll_performer
+from .musicdoll_import import find_musicdoll_performer, resolve_musicdoll_name
 
 _IDENTITY_ROTATION = [1.0, 0.0, 0.0, 0.0]
 # MusicDoll 的弦形态键只建到 20 品
 _MUSICDOLL_MAX_SHAPE_KEY_FRET = 20
-
-
-def resolve_musicdoll_name(short_name: str, suffix: str) -> str:
-    """把控制器/集合短名按演奏者后缀补全成场景里的完整名字。"""
-    if not suffix or short_name == suffix or short_name.endswith("_" + suffix):
-        return short_name
-    return f"{short_name}_{suffix}"
 
 
 # ── fcurve / action 工具（与 MusicDoll 插件一致：同名动作复用，清动画保留驱动器） ──
@@ -276,6 +269,7 @@ def animate_hand_musicdoll(animation_file: str, performer=None):
             entry["rotations"].append(rotation)
 
     written_values = 0
+    last_frame = None
     for object_name, entry in channels.items():
         obj = bpy.data.objects.get(object_name)
         if obj is None:
@@ -296,6 +290,9 @@ def animate_hand_musicdoll(animation_file: str, performer=None):
                     entry["rotation_frames"],
                     [quaternion[axis] for quaternion in entry["rotations"]]))
             written_values += 1
+            entry_last_frame = max(entry["location_frames"])
+            if last_frame is None or entry_last_frame > last_frame:
+                last_frame = entry_last_frame
         except Exception as e:
             failed_objects.setdefault(object_name, str(e))
 
@@ -315,6 +312,7 @@ def animate_hand_musicdoll(animation_file: str, performer=None):
         "written": written_values,
         "missing": sorted(missing_objects),
         "failed": failed_objects,
+        "last_frame": last_frame,
     }
 
 
@@ -433,6 +431,7 @@ def animate_string_musicdoll(string_recorder: str, performer=None):
         is_vib_values.append(influence)
 
     written_keyframes = 0
+    last_frame = None
     try:
         if shape_keys.animation_data is None:
             shape_keys.animation_data_create()
@@ -443,6 +442,9 @@ def animate_string_musicdoll(string_recorder: str, performer=None):
                 shape_keys, f'key_blocks["{shape_key_name}"].value')
             write_fcurve_points(fcurve, zip(entry["frames"], entry["values"]))
             written_keyframes += len(entry["frames"])
+            entry_last_frame = max(entry["frames"])
+            if last_frame is None or entry_last_frame > last_frame:
+                last_frame = entry_last_frame
     except Exception as e:
         failed_objects.setdefault(instrument.name, str(e))
 
@@ -470,4 +472,5 @@ def animate_string_musicdoll(string_recorder: str, performer=None):
         "written": written_keyframes,
         "missing": sorted(missing_names),
         "failed": failed_objects,
+        "last_frame": last_frame,
     }

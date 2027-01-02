@@ -175,6 +175,7 @@ def animate_hand(animation_file: str):
     failed_objects = {}
     total_values = 0
     written_values = 0
+    last_frame = None
 
     # 将所有的帧存储在一个列表中
     frames = [int(hand["frame"]) for hand in handDicts]
@@ -186,7 +187,10 @@ def animate_hand(animation_file: str):
         # 将blender时间帧设置到frame
         bpy.context.scene.frame_set(frame)
         total_values += len(fingerInfos)
-        written_values += insert_values(fingerInfos, missing_objects, failed_objects)
+        frame_written = insert_values(fingerInfos, missing_objects, failed_objects)
+        written_values += frame_written
+        if frame_written > 0 and (last_frame is None or frame > last_frame):
+            last_frame = frame
 
     if missing_objects:
         print(f"警告: 以下控制器物体在场景中不存在，已跳过其动画: {', '.join(sorted(missing_objects))}")
@@ -206,6 +210,7 @@ def animate_hand(animation_file: str):
         'written': written_values,
         'missing': sorted(missing_objects),
         'failed': failed_objects,
+        'last_frame': last_frame,
     }
 
 
@@ -306,6 +311,7 @@ def animate_string(string_recorder: str):
     failed_objects = {}
     total_values = 0
     written_values = 0
+    last_frame = None
     steps = len(stringDicts)
 
     for i in range(steps):
@@ -359,6 +365,8 @@ def animate_string(string_recorder: str):
             current_shape_key.value = influence
             current_shape_key.keyframe_insert(data_path="value")
             written_values += 1
+            if last_frame is None or frame > last_frame:
+                last_frame = frame
         except Exception as e:
             failed_objects.setdefault(f"{current_string.name}:{shape_key_name}", str(e))
 
@@ -376,6 +384,7 @@ def animate_string(string_recorder: str):
         'written': written_values,
         'missing': sorted(missing_strings),
         'failed': failed_objects,
+        'last_frame': last_frame,
     }
 
 
