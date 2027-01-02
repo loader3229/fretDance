@@ -8,7 +8,8 @@ MusicDoll 场景把演奏者状态保存在骨架自定义属性 ``fret_dance_co
   ``controller_root_offset`` 的局部空间；
 - 右手：写成 ``musicdoll`` 右手格式（low/end/high 三状态，值为
   ``{"position": [...], "rotation": [...]}``），位置同样换算到上述空间；
-- ``T_line`` 由 Fret_P0~P2 三个锚点推导（首版只支持电吉他）；
+  手指控制器按场景里的实际父子链合成（电吉他 I_R 挂在 T_R 下，指弹/贝斯五根手指都直接挂在 H_R 下）；
+- ``T_line`` 由 Fret_P0~P2 三个锚点推导（电吉他拨片用，指弹的拨弦方向由三态位姿在管线内推导）；
 - ``Fret_P4`` 不参与生成，场景里的物体保持原样不动。
 """
 import json
@@ -73,12 +74,18 @@ def find_musicdoll_performer():
             continue
         name = collection.get("md_name")
         instrument_name = collection.get("md_instrument_obj")
+        instrument = bpy.data.objects.get(instrument_name) if instrument_name else None
+        if instrument is None:
+            # MusicDoll 场景也可能把目标乐器记在场景属性 md_target_instrument 上
+            scene_instrument = bpy.context.scene.get("md_target_instrument")
+            if isinstance(scene_instrument, bpy.types.Object):
+                instrument = scene_instrument
         return {
             "name": name,
             "suffix": name,
             "collection": collection,
             "skeleton": skeleton,
-            "instrument": bpy.data.objects.get(instrument_name) if instrument_name else None,
+            "instrument": instrument,
         }
     return None
 
@@ -110,6 +117,44 @@ def get_musicdoll_instrument_type(performer=None) -> int:
 def is_musicdoll_electric_guitar(performer=None) -> bool:
     """判断当前 MusicDoll 演奏者是否为电吉他。"""
     return get_musicdoll_instrument_type(performer) == 1
+
+
+def _controller_parent_chain(controller: str, suffix: str):
+    """返回 controller 沿场景父子链到 H_R（不含 H_R）的短名列表，按内层到外层排序。"""
+    def object_name(short_name):
+        return f"{short_name}_{suffix}" if suffix else short_name
+
+    hand_object = bpy.data.objects.get(object_name("H_R"))
+    controller_object = bpy.data.objects.get(object_name(controller))
+    if hand_object is None or controller_object is None:
+        return [controller]
+    chain = []
+    current = controller_object
+    while current is not None and current is not hand_object:
+        name = current.name
+        if suffix and name.endswith("_" + suffix):
+            name = name[: -len("_" + suffix)]
+        chain.append(name)
+        current = current.parent
+    if current is hand_object and chain:
+        return chain
+    # 找不到完整父子链时退回直接挂在 H_R 下的默认布局
+    return [controller]
+
+
+def _compose_relative_pose(node, chain):
+    """把状态数据里的局部变换沿父子链合成为相对 H_R 的位置与旋转。"""
+    location = Vector((0.0, 0.0, 0.0))
+    rotation = Quaternion((1.0, 0.0, 0.0, 0.0))
+    for short_name in chain:
+        controller_data = node.get(short_name)
+        if not controller_data:
+            continue
+        local_location = _vec(controller_data.get("location", (0.0, 0.0, 0.0)))
+        local_rotation = _quat(controller_data.get("rotation", (1.0, 0.0, 0.0, 0.0)))
+        location = local_location + local_rotation @ location
+        rotation = local_rotation @ rotation
+    return location, rotation
 
 
 def export_musicdoll_controller_info(file_name: str, performer=None) -> None:
@@ -182,25 +227,14 @@ def export_musicdoll_controller_info(file_name: str, performer=None) -> None:
             "position": list(hand_location),
             "rotation": list(hand_rotation),
         }
-        # 电吉他右手食指挂在 T_R 下，其余手指挂在 H_R 下
-        thumb_location = _vec(node["T_R"].get("location", (0.0, 0.0, 0.0))) \
-            if "T_R" in node else Vector((0.0, 0.0, 0.0))
-        thumb_rotation = _quat(node["T_R"].get("rotation", (1.0, 0.0, 0.0, 0.0))) \
-            if "T_R" in node else Quaternion((1.0, 0.0, 0.0, 0.0))
+        # 电吉他 I_R 挂在 T_R 下，指弹/贝斯五根手指都直接挂在 H_R 下，按场景实际父子链合成
         for controller, finger_char in _RIGHT_FINGER_CHARS.items():
             if controller not in node:
                 continue
-            local_location = _vec(
-                node[controller].get("location", (0.0, 0.0, 0.0)))
-            local_rotation = _quat(
-                node[controller].get("rotation", (1.0, 0.0, 0.0, 0.0)))
-            if controller == "I_R":
-                position = hand_location + hand_rotation @ (
-                    thumb_location + thumb_rotation @ local_location)
-                rotation = hand_rotation @ thumb_rotation @ local_rotation
-            else:
-                position = hand_location + hand_rotation @ local_location
-                rotation = hand_rotation @ local_rotation
+            relative_location, relative_rotation = _compose_relative_pose(
+                node, _controller_parent_chain(controller, suffix))
+            position = hand_location + hand_rotation @ relative_location
+            rotation = hand_rotation @ relative_rotation
             result["RIGHT_HAND_POSITIONS"][f"{finger_char}{state_value}"] = {
                 "position": list(position),
                 "rotation": list(rotation),

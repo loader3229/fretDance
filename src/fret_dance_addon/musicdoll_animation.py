@@ -161,10 +161,13 @@ def _convert_right_hand_frame(finger_infos):
     converted = {
         "H_R": {"position": hand_position, "rotation": list(hand_rotation)},
     }
-    if "T_R" in finger_infos:
-        converted["T_R"] = {
+    # 指弹/贝斯的五根手指都直接挂在 H_R 下（电吉他只输出 T_R）
+    for controller in ("T_R", "I_R", "M_R", "R_R", "P_R"):
+        if controller not in finger_infos:
+            continue
+        converted[controller] = {
             "position": _to_local_position(
-                finger_infos["T_R"], hand_position, hand_rotation),
+                finger_infos[controller], hand_position, hand_rotation),
             "rotation": list(_IDENTITY_ROTATION),
         }
     return converted
@@ -321,6 +324,10 @@ def _resolve_musicdoll_instrument(performer):
     instrument = performer.get("instrument") if performer else None
     if instrument is not None:
         return instrument
+    # 集合上没有 md_instrument_obj 时，MusicDoll 场景把乐器记在 md_target_instrument 上
+    scene_instrument = bpy.context.scene.get("md_target_instrument")
+    if isinstance(scene_instrument, bpy.types.Object):
+        return scene_instrument
     suffix = performer.get("suffix", "") if performer else ""
     candidates = []
     if suffix:

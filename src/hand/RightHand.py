@@ -790,6 +790,22 @@ def legacy_2024_finger_position_method(avatar_data: Any, rightFingerPositions: L
     return result
 
 
+# musicdoll 手位公式按 6 弦吉他（弦索引 0~5）标定
+_MUSICDOLL_GUITAR_MAX_STRING_INDEX = 5
+
+
+def _musicdoll_hand_position(average_offset: float, max_string_index: int) -> float:
+    """musicdoll 格式的右手手位插值。
+
+    6 弦吉他直接沿用原公式；贝斯（4/5 弦）弦索引范围更小，先把平均弦索引按
+    5 / max_string_index 折算回 6 弦刻度（最高弦 0、最低弦 5）再套公式，
+    否则同样手型下算出的手位会整体偏向 high 状态，low 位姿几乎用不到。
+    """
+    if 0 < max_string_index < _MUSICDOLL_GUITAR_MAX_STRING_INDEX:
+        average_offset = average_offset * _MUSICDOLL_GUITAR_MAX_STRING_INDEX / max_string_index
+    return -0.6 * average_offset + 3.6
+
+
 def calculateRightHandFingers(avatar_data: dict, rightFingerPositions: List[int], usedRightFingers: List[str], max_string_index: int = 5, isAfterPlayed: bool = False) -> Dict:
 
     finger_indexs = {
@@ -816,7 +832,9 @@ def calculateRightHandFingers(avatar_data: dict, rightFingerPositions: List[int]
         finger_method = old_finger_position_method
         hand_position_reversed = False
     elif right_hand_format == "musicdoll":
-        raise NotImplementedError("musicdoll 右手数据格式首版仅支持电吉他（_E）角色")
+        # musicdoll 指弹吉他/贝斯：low/high/end 三态位姿；电吉他拨片走 calculateRightPick
+        finger_method = musicdoll_finger_position_method
+        hand_position_reversed = True
     else:
         # 2024年的早期格式（如rem），直接记录了每根弦上的手指位置
         finger_method = legacy_2024_finger_position_method
@@ -861,12 +879,15 @@ def calculateRightHandFingers(avatar_data: dict, rightFingerPositions: List[int]
         使用h_position = 0.6 * average_offset - 0.6。
         """
         if hand_position_reversed:
-            hand_position = -0.6 * average_offset + 3.6
+            if right_hand_format == "musicdoll":
+                hand_position = _musicdoll_hand_position(average_offset, max_string_index)
+            else:
+                hand_position = -0.6 * average_offset + 3.6
         else:
             hand_position = 0.6 * average_offset - 0.6
 
-    if finger_method is new_finger_position_method:
-        # 新方法内部会根据实际弦距自行计算拨弦幅度
+    if finger_method in (new_finger_position_method, musicdoll_finger_position_method):
+        # 新方法与 musicdoll 指弹方法内部会根据实际弦距自行计算拨弦幅度
         result = finger_method(
             avatar_data, rightFingerPositions, isArpeggio, isAfterPlayed, hand_position, usedRightFingers, max_string_index)
     else:
@@ -882,14 +903,170 @@ def calculateRightHandFingers(avatar_data: dict, rightFingerPositions: List[int]
     return result
 
 
+_MUSICDOLL_FINGER_GROUPS = ("p", "i", "m", "a", "ch")
+
+
 def _musicdoll_pose(avatar_data: dict, recorder_name: str):
     """读取 musicdoll 右手格式里的一个状态条目，返回 (位置, 四元数)。"""
     entry = avatar_data['RIGHT_HAND_POSITIONS'][recorder_name]
     return array(entry['position']), rotation_to_quaternion(entry['rotation'])
 
 
+def _musicdoll_finger_pose(avatar_data: dict, state: str, group: str):
+    """读取 musicdoll 右手格式里某状态下某根手指的位置，缺失时回退到手掌位置。"""
+    entry = avatar_data['RIGHT_HAND_POSITIONS'].get(f'{group}{state}')
+    if isinstance(entry, dict) and 'position' in entry:
+        return array(entry['position'])
+    hand, _ = _musicdoll_pose(avatar_data, f'Normal_P{state}_H_R')
+    return hand
+
+
+def _musicdoll_pluck_direction(avatar_data: dict):
+    """方案 B：从 low/high/end 三态位姿直接推导拨弦方向。
+
+    扫弦结束状态（end）是整只手越过 1 弦的手位，取 high→end 时五根手指的平均位移，
+    投影到指板平面内并归一化作为扫弦方向：拇指沿该方向拨弦（低音侧→高音侧），
+    i/m/a 手指反向拨弦（高音侧→低音侧），与 new 格式的拇指/手指方向约定一致。
+    """
+    displacement = np.zeros(3)
+    for group in _MUSICDOLL_FINGER_GROUPS:
+        displacement += (
+            _musicdoll_finger_pose(avatar_data, 'end', group)
+            - _musicdoll_finger_pose(avatar_data, 'high', group))
+    displacement /= len(_MUSICDOLL_FINGER_GROUPS)
+
+    P0 = array(avatar_data['LEFT_FINGER_POSITIONS']['P0'])
+    P1 = array(avatar_data['LEFT_FINGER_POSITIONS']['P1'])
+    P2 = array(avatar_data['LEFT_FINGER_POSITIONS']['P2'])
+    normal = np.cross(P1 - P0, P2 - P0)
+    normal_length = linalg.norm(normal)
+    if normal_length > 1e-8:
+        normal = normal / normal_length
+        in_plane = displacement - np.dot(displacement, normal) * normal
+    else:
+        in_plane = displacement
+    length = linalg.norm(in_plane)
+    if length < 1e-8:
+        # 三态位姿无法区分方向时退回锚点的跨弦方向（1 弦 → 最低弦）
+        in_plane = P1 - P0
+        length = linalg.norm(in_plane)
+        if length < 1e-8:
+            return array([0.0, 0.0, 1.0])
+    return in_plane / length
+
+
+def musicdoll_finger_position_method(avatar_data: Any, rightFingerPositions: List[int], isArpeggio: bool, isAfterPlayed: bool, hand_position: float, used_right_fingers: List[str], max_string_index: int) -> Dict:
+    """musicdoll 右手格式（指弹吉他/贝斯）的定位方法。
+
+    三态 low/high/end 分别对应新格式的 P0（低音弦手位）/P3（高音弦手位）/Pend（扫弦结束）：
+    手掌与手指位置在 low↔high 之间按 hand_position 线性插值，扫弦直接取 low/end 状态；
+    拨弦方向按方案 B 由三态位姿推导（见 _musicdoll_pluck_direction），拨弦幅度与
+    new_finger_position_method 一致。贝斯的手位插值由 _musicdoll_hand_position 单独标定。
+    """
+    result = {}
+    P0 = array(avatar_data['LEFT_FINGER_POSITIONS']['P0'])
+    P1 = array(avatar_data['LEFT_FINGER_POSITIONS']['P1'])
+    P2 = array(avatar_data['LEFT_FINGER_POSITIONS']['P2'])
+    P3 = array(avatar_data['LEFT_FINGER_POSITIONS']['P3'])
+    fingerMoveDistanceWhilePlay = 0.725 * linalg.norm(P0 - P1) / (max_string_index + 1)
+
+    if isArpeggio:
+        state = 'end' if isAfterPlayed else 'low'
+        H_R, H_rotation_R = _musicdoll_pose(avatar_data, f'Normal_P{state}_H_R')
+        T_R = _musicdoll_finger_pose(avatar_data, state, 'p')
+        I_R = _musicdoll_finger_pose(avatar_data, state, 'i')
+        M_R = _musicdoll_finger_pose(avatar_data, state, 'm')
+        R_R = _musicdoll_finger_pose(avatar_data, state, 'a')
+        P_R = _musicdoll_finger_pose(avatar_data, state, 'ch')
+    else:
+        low_hand, low_rotation = _musicdoll_pose(avatar_data, 'Normal_Plow_H_R')
+        high_hand, high_rotation = _musicdoll_pose(avatar_data, 'Normal_Phigh_H_R')
+        ratio = hand_position / 3
+        H_R = low_hand + ratio * (high_hand - low_hand)
+        H_rotation_R = interpolate_rotation(low_rotation, high_rotation, ratio)
+
+        rest_positions = {}
+        for group in _MUSICDOLL_FINGER_GROUPS:
+            low_position = _musicdoll_finger_pose(avatar_data, 'low', group)
+            high_position = _musicdoll_finger_pose(avatar_data, 'high', group)
+            rest_positions[group] = low_position + ratio * (high_position - low_position)
+
+        pluck_direction = _musicdoll_pluck_direction(avatar_data)
+        normal = np.cross(P1 - P0, P2 - P0)
+        normal_length = linalg.norm(normal)
+        normal = normal / normal_length if normal_length > 1e-8 else array([0.0, 0.0, 1.0])
+        t_move = pluck_direction
+        f_move = -pluck_direction
+
+        if "p" in used_right_fingers:
+            t_target = rest_positions['p'] + pluck_direction
+            t_touch_position = getStringTouchPosition(
+                t_target, rest_positions['p'], normal, P0, P1, P2, P3,
+                rightFingerPositions[0], max_string_index)
+            if isAfterPlayed:
+                T_R = t_touch_position + t_move * fingerMoveDistanceWhilePlay
+            else:
+                T_R = t_touch_position - t_move * fingerMoveDistanceWhilePlay
+        else:
+            T_R = rest_positions['p']
+
+        finger_configs = [
+            ('i', 1, rest_positions['i']),
+            ('m', 2, rest_positions['m']),
+            ('r', 3, rest_positions['a']),
+        ]
+        finger_results = {}
+        for finger_char, finger_idx, rest_pos in finger_configs:
+            if finger_char in used_right_fingers or finger_char == 'r' and 'a' in used_right_fingers:
+                target = rest_pos + pluck_direction
+                touch_position = getStringTouchPosition(
+                    target, rest_pos, normal, P0, P1, P2, P3,
+                    rightFingerPositions[finger_idx], max_string_index)
+                if isAfterPlayed:
+                    finger_results[finger_char.upper() + '_R'] = (
+                        touch_position + f_move * fingerMoveDistanceWhilePlay)
+                else:
+                    finger_results[finger_char.upper() + '_R'] = (
+                        touch_position - f_move * fingerMoveDistanceWhilePlay)
+            else:
+                finger_results[finger_char.upper() + '_R'] = rest_pos
+
+        P_R = rest_positions['ch']
+
+        # 拨弦后手掌与未参与拨弦的手指跟随反向轻微回弹
+        has_finger_pluck = any(
+            finger_char in used_right_fingers or finger_char == 'r' and 'a' in used_right_fingers
+            for finger_char, _, _ in finger_configs)
+        h_move = f_move if has_finger_pluck else t_move
+        if isAfterPlayed:
+            h_move = h_move * fingerMoveDistanceWhilePlay * 0.25
+            H_R = H_R - h_move
+            if "p" not in used_right_fingers:
+                T_R = T_R - h_move
+            for finger_char, _, _ in finger_configs:
+                key = finger_char.upper() + '_R'
+                if finger_char not in used_right_fingers and (
+                        finger_char != 'r' or 'a' not in used_right_fingers):
+                    finger_results[key] = finger_results[key] - h_move
+
+        I_R = finger_results['I_R']
+        M_R = finger_results['M_R']
+        R_R = finger_results['R_R']
+
+    result.update({
+        'H_R': H_R.tolist(),
+        'H_rotation_R': H_rotation_R.tolist(),
+        'T_R': T_R.tolist(),
+        'I_R': I_R.tolist(),
+        'M_R': M_R.tolist(),
+        'R_R': R_R.tolist(),
+        'P_R': P_R.tolist(),
+    })
+    return result
+
+
 def _calculateMusicdollRightPick(data: dict, stringIndex: int, isArpeggio: bool, should_stay_at_lower_position: bool, guitar_max_string_index: int = 5) -> Dict:
-    """musicdoll 右手格式（首版仅电吉他）的拨片定位。
+    """musicdoll 右手格式（电吉他拨片）的拨片定位。
 
     数据来自 MusicDoll 的 low/end/high 三状态：Normal_Plow/Phigh/Pend_H_R 是手掌位置与旋转，
     plow/phigh/pend 是拇指（拨片）位置；T_line 由场景 Fret 锚点推导。

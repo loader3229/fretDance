@@ -1,9 +1,10 @@
 """把 fretDance 插件格式的动画产物转换为 MusicDoll 插件可直接播放的格式。
 
-首版只处理电吉他（_E）的手部动画与弦振动：
+支持电吉他与指弹吉他/贝斯的手部动画与弦振动：
 
 - 手部动画：每帧 ``fingerInfos`` 的每个控制器改写为
-  ``{"position": [...], "rotation": [...]}``；位置换算成相对父级的局部坐标；
+  ``{"position": [...], "rotation": [...]}``；位置换算成相对父级的局部坐标
+  （右手五根手指都按 H_R 的局部坐标写出）；
   ``H_rotation_L/R`` 合并到 ``H_L/H_R`` 的 rotation；
   ``TP_L``、``H_rotation_L/R`` 等 MusicDoll 场景中不存在的控制器会被去掉。
 - 弦振动：沿用弦记录，补上 ``isUpDirection``（缺省 True）；MusicDoll 只建了
@@ -81,10 +82,13 @@ def _convert_right_hand_frame(finger_infos: Dict[str, Any]) -> Dict[str, Dict[st
             "rotation": hand_rotation.tolist(),
         }
     }
-    if "T_R" in finger_infos:
-        converted["T_R"] = {
+    # 指弹/贝斯的五根手指都直接挂在 H_R 下（电吉他只输出 T_R）
+    for controller in ("T_R", "I_R", "M_R", "R_R", "P_R"):
+        if controller not in finger_infos:
+            continue
+        converted[controller] = {
             "position": _to_local_position(
-                finger_infos["T_R"], hand_position, hand_rotation),
+                finger_infos[controller], hand_position, hand_rotation),
             "rotation": list(_IDENTITY_ROTATION),
         }
     return converted
